@@ -545,6 +545,15 @@ if(ZVP_BUILD_HOST_TESTS)
     enable_testing()
 
     if(ZVP_EFF_FEAT_ZOOM_LEVER)
+        add_executable(test_zvp_shoot_lock
+            tests/test_zvp_shoot_lock.c
+            src/zvp_input_hook.c
+        )
+        target_include_directories(test_zvp_shoot_lock PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+        target_compile_definitions(test_zvp_shoot_lock PRIVATE ZVP_HOST_TEST=1 ${ZVP_FEAT_DEFS})
+        target_compile_options(test_zvp_shoot_lock PRIVATE -Wall -Wextra -Werror)
+        add_test(NAME zvp_shoot_lock_tests COMMAND test_zvp_shoot_lock)
+
         add_executable(test_zvp_mode_dial_driver
             tests/test_zvp_mode_dial_driver.c
             ${ZVP_MODE_DIAL_SOURCES}

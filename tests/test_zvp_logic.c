@@ -3672,8 +3672,8 @@ static void test_zoom_lever_remap(void)
     assert(zvp_input_is_zoom_keycode(ZVP_KEY_ZOOM_T_AUX));
     assert(!zvp_input_is_zoom_keycode(ZVP_KEY_ISO));
 
-    /* 验证全部 27 个配置项的标签与目标键码表有效性（虚拟模式拨盘与姿势引导不占原厂键槽） */
-    assert(ZVP_ZOOM_FUNC_COUNT == 27);
+    /* 验证全部 28 个配置项的标签与目标键码表有效性（虚拟模式拨盘与姿势引导不占原厂键槽） */
+    assert(ZVP_ZOOM_FUNC_COUNT == 28);
     for (uint32_t f = 0u; f < ZVP_ZOOM_FUNC_COUNT; f++) {
         const char *zh = zvp_zoom_func_label((zvp_zoom_func_t)f, ZVP_LABEL_ZH);
         const char *en = zvp_zoom_func_label((zvp_zoom_func_t)f, ZVP_LABEL_EN);
@@ -3684,7 +3684,8 @@ static void test_zoom_lever_remap(void)
         if (!zvp_zoom_func_selectable((zvp_zoom_func_t)f) ||
             f == ZVP_ZOOM_FUNC_STOCK || f == ZVP_ZOOM_FUNC_DISABLE ||
             f == ZVP_ZOOM_FUNC_SAFETY_SHUTTER || f == ZVP_ZOOM_FUNC_LUT_DRAWER ||
-            f == ZVP_ZOOM_FUNC_MODE_DIAL || f == ZVP_ZOOM_FUNC_POSE_GUIDE) {
+            f == ZVP_ZOOM_FUNC_MODE_DIAL || f == ZVP_ZOOM_FUNC_POSE_GUIDE ||
+            f == ZVP_ZOOM_FUNC_SHOOT_LOCK) {
             assert(kc == 0u);
         } else {
             assert((kc & 0xFFFF0000u) == 0x15010000u);

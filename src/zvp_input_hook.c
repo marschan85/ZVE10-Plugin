@@ -201,6 +201,12 @@ static const zvp_zoom_func_meta_t k_zoom_func_table[ZVP_ZOOM_FUNC_COUNT] = {
         "姿势引导", "Pose Guide", "Dáng mẫu",
         "ポーズガイド", "ไกด์ท่าโพส"
     },
+    /* Host proof of concept; intentionally not exposed in the camera menu. */
+    [ZVP_ZOOM_FUNC_SHOOT_LOCK] = {
+        0u, ZVP_ZOOM_SLOT_NONE, 0u, 0u,
+        "拍摄拨杆锁定", "Shooting Lever Lock", "Khóa cần khi chụp",
+        "撮影レバーロック", "ล็อกก้านถ่ายภาพ"
+    },
 };
 
 static bool zoom_func_needs_virtual_slot(zvp_zoom_func_t func)
@@ -287,6 +293,11 @@ void zvp_zoom_build_slot_plan(zvp_zoom_func_t w_func,
 
 zvp_zoom_func_t zvp_zoom_migrate_removed_func(zvp_zoom_func_t func)
 {
+#if !defined(ZVP_HOST_TEST) || !ZVP_HOST_TEST
+    if (func == ZVP_ZOOM_FUNC_SHOOT_LOCK) {
+        return ZVP_ZOOM_FUNC_STOCK;
+    }
+#endif
     if (func == ZVP_ZOOM_FUNC_EXP_MODE) {
         return ZVP_ZOOM_FUNC_MODE_DIAL;
     }
@@ -314,7 +325,11 @@ bool zvp_zoom_func_selectable(zvp_zoom_func_t func)
            func == ZVP_ZOOM_FUNC_SAFETY_SHUTTER ||
            func == ZVP_ZOOM_FUNC_LUT_DRAWER ||
            func == ZVP_ZOOM_FUNC_MODE_DIAL ||
-           func == ZVP_ZOOM_FUNC_POSE_GUIDE;
+           func == ZVP_ZOOM_FUNC_POSE_GUIDE
+#if defined(ZVP_HOST_TEST) && ZVP_HOST_TEST
+           || func == ZVP_ZOOM_FUNC_SHOOT_LOCK
+#endif
+           ;
 }
 
 zvp_zoom_func_t zvp_zoom_migrate_v5_func(uint8_t old_v5)
@@ -355,6 +370,15 @@ void zvp_input_select_zoom_func(zvp_input_state_t *st, bool is_w, zvp_zoom_func_
     zvp_zoom_func_t w = is_w ? func : st->zoom_w_func;
     zvp_zoom_func_t t = is_w ? st->zoom_t_func : func;
     zvp_input_set_zoom_map(st, w, t);
+}
+
+void zvp_input_set_shoot_lock_context(zvp_input_state_t *st, zvp_shoot_context_t context)
+{
+    if (st) {
+        st->shoot_lock_ready = context == ZVP_SHOOT_CONTEXT_STILL ||
+                               context == ZVP_SHOOT_CONTEXT_MOVIE ||
+                               context == ZVP_SHOOT_CONTEXT_SQ;
+    }
 }
 
 void zvp_input_set_mode_dial_ready(zvp_input_state_t *st, bool ready)
@@ -856,6 +880,29 @@ static uint32_t process_zoom_lever_key(zvp_input_state_t *st,
     return ZVP_ACT_CONSUME_SYS;
 }
 
+/* Route the whole W/T gesture (primary and auxiliary packets) consistently.
+ * A missing/unknown context never takes ownership of a new gesture.
+ * Changes in camera mode mid-gesture cannot split the press and release. */
+static uint32_t process_shoot_lock_lever(zvp_mode_dial_lever_t *lever,
+                                        bool ready, bool is_aux, bool is_press)
+{
+    bool active = lever->down || lever->aux_down;
+    if (!active && is_press) {
+        lever->owned = ready;
+    }
+    bool owned = active || is_press ? lever->owned : false;
+
+    if (is_aux) {
+        lever->aux_down = is_press;
+    } else {
+        lever->down = is_press;
+    }
+    if (!lever->down && !lever->aux_down) {
+        lever->owned = false;
+    }
+    return owned ? ZVP_ACT_CONSUME_SYS : ZVP_ACT_NONE;
+}
+
 static uint32_t process_mode_dial_lever_key(zvp_mode_dial_lever_t *lever,
                                            bool ready, bool is_aux,
                                            bool is_press, bool ccw)
@@ -1153,6 +1200,13 @@ uint32_t zvp_input_process_key(zvp_input_state_t *st,
         bool is_w = keycode == ZVP_KEY_ZOOM_W || keycode == ZVP_KEY_ZOOM_W_AUX;
         bool is_aux = keycode == ZVP_KEY_ZOOM_W_AUX || keycode == ZVP_KEY_ZOOM_T_AUX;
         zvp_zoom_func_t lever_func = is_w ? st->zoom_w_func : st->zoom_t_func;
+        if (lever_func == ZVP_ZOOM_FUNC_SHOOT_LOCK) {
+            bool ready = st->menu_visible || st->lut_drawer_open ||
+                         (st->shoot_lock_ready && !st->playback_active &&
+                          !st->native_ui_open);
+            return process_shoot_lock_lever(is_w ? &st->shoot_lock_w : &st->shoot_lock_t,
+                                             ready, is_aux, is_press);
+        }
         bool dial_ready = (lever_func == ZVP_ZOOM_FUNC_MODE_DIAL) &&
                           st->mode_dial_ready && !st->menu_visible &&
                           !st->lut_drawer_open && !st->playback_active;

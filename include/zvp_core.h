@@ -298,7 +298,8 @@ typedef enum zvp_zoom_func {
     ZVP_ZOOM_FUNC_LOCK_ON_AF     = 24, /* 对象跟踪 (Lock-on AF) */
     ZVP_ZOOM_FUNC_MODE_DIAL      = 25, /* 虚拟模式拨盘（可单独绑定 W / T 或两端同时占用，不占原厂键槽） */
     ZVP_ZOOM_FUNC_POSE_GUIDE     = 26, /* 姿势线稿引导开关/切下一张（纯插件动作，不占原厂键槽） */
-    ZVP_ZOOM_FUNC_COUNT          = 27
+    ZVP_ZOOM_FUNC_SHOOT_LOCK     = 27, /* experimental: no native slot */
+    ZVP_ZOOM_FUNC_COUNT          = 28
 } zvp_zoom_func_t;
 
 /* 存活虚拟槽位数量：槽 0 = C4 (0x150103A0，机身无物理键)，
@@ -376,6 +377,11 @@ typedef struct zvp_input_state {
     bool zoom_w_is_down;
     bool zoom_t_is_down;
 
+    /* Experimental shooting-only policy; false until runtime verifies context. */
+    bool shoot_lock_ready;
+    zvp_mode_dial_lever_t shoot_lock_w;
+    zvp_mode_dial_lever_t shoot_lock_t;
+
     /* 虚拟模式拨盘输入态（W/T 两侧各自锁存归属，跨上下文变化保持到松开） */
     bool mode_dial_ready; /* W/T only */
     bool dial_reverse;
@@ -452,6 +458,16 @@ void zvp_input_set_zoom_map(zvp_input_state_t *st, zvp_zoom_func_t w_func, zvp_z
 void zvp_input_select_zoom_func(zvp_input_state_t *st, bool is_w, zvp_zoom_func_t func);
 /* Set eligibility for new lever gestures. An owned press keeps its release. */
 void zvp_input_set_mode_dial_ready(zvp_input_state_t *st, bool ready);
+/* Input-thread caller must supply a freshly verified shooting context. */
+typedef enum {
+    ZVP_SHOOT_CONTEXT_UNKNOWN = 0,
+    ZVP_SHOOT_CONTEXT_STILL,
+    ZVP_SHOOT_CONTEXT_MOVIE,
+    ZVP_SHOOT_CONTEXT_SQ,
+    ZVP_SHOOT_CONTEXT_PLAYBACK,
+    ZVP_SHOOT_CONTEXT_NATIVE_UI
+} zvp_shoot_context_t;
+void zvp_input_set_shoot_lock_context(zvp_input_state_t *st, zvp_shoot_context_t context);
 void zvp_input_set_center_ready(zvp_input_state_t *st, bool ready);
 bool zvp_input_center_pending(const zvp_input_state_t *st);
 zvp_center_action_t zvp_input_center_event(zvp_input_state_t *st, uint32_t event, uint64_t now_ms);

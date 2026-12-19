@@ -468,6 +468,26 @@ typedef enum {
     ZVP_SHOOT_CONTEXT_NATIVE_UI
 } zvp_shoot_context_t;
 void zvp_input_set_shoot_lock_context(zvp_input_state_t *st, zvp_shoot_context_t context);
+/* Read-only diagnostic observations. A missing or non-boolean native getter
+ * is unknown, never equivalent to false. Category is verified separately. */
+enum {
+    ZVP_SHOOT_OBS_PB = 1u << 0,
+    ZVP_SHOOT_OBS_PB_OPEN = 1u << 1,
+    ZVP_SHOOT_OBS_MENU = 1u << 2,
+    ZVP_SHOOT_OBS_FN = 1u << 3,
+    ZVP_SHOOT_OBS_QNAVI = 1u << 4,
+    ZVP_SHOOT_OBS_CAUTION = 1u << 5,
+    ZVP_SHOOT_OBS_MOVIE = 1u << 6,
+    ZVP_SHOOT_OBS_RECORDING = 1u << 7,
+    ZVP_SHOOT_OBS_REQUIRED = 255u
+};
+typedef struct {
+    uint32_t known;
+    uint32_t active;
+    zvp_shoot_context_t category;
+} zvp_shoot_observation_t;
+zvp_shoot_context_t zvp_shoot_observe_context(const zvp_shoot_observation_t *obs);
+
 void zvp_input_set_center_ready(zvp_input_state_t *st, bool ready);
 bool zvp_input_center_pending(const zvp_input_state_t *st);
 zvp_center_action_t zvp_input_center_event(zvp_input_state_t *st, uint32_t event, uint64_t now_ms);

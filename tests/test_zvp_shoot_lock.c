@@ -8,7 +8,46 @@
 #define PASS ZVP_ACT_NONE
 #define BLOCK ZVP_ACT_CONSUME_SYS
 
+static void test_observer(void)
+{
+    zvp_shoot_observation_t o = {.known = ZVP_SHOOT_OBS_REQUIRED,
+                               .category = ZVP_SHOOT_CONTEXT_STILL};
+    assert(zvp_shoot_observe_context(NULL) == ZVP_SHOOT_CONTEXT_UNKNOWN);
+    assert(zvp_shoot_observe_context(&o) == ZVP_SHOOT_CONTEXT_STILL);
+    for (unsigned i = 0; i < 8; ++i) {
+        o.known = ZVP_SHOOT_OBS_REQUIRED & ~(1u << i);
+        assert(zvp_shoot_observe_context(&o) == ZVP_SHOOT_CONTEXT_UNKNOWN);
+    }
+    o.known = ZVP_SHOOT_OBS_REQUIRED;
+    for (unsigned i = 0; i < 2; ++i) {
+        o.active = 1u << i;
+        assert(zvp_shoot_observe_context(&o) == ZVP_SHOOT_CONTEXT_PLAYBACK);
+    }
+    for (unsigned i = 2; i < 6; ++i) {
+        o.active = 1u << i;
+        assert(zvp_shoot_observe_context(&o) == ZVP_SHOOT_CONTEXT_NATIVE_UI);
+    }
+    o.active = ZVP_SHOOT_OBS_MOVIE;
+    assert(zvp_shoot_observe_context(&o) == ZVP_SHOOT_CONTEXT_UNKNOWN);
+    o.category = ZVP_SHOOT_CONTEXT_MOVIE;
+    assert(zvp_shoot_observe_context(&o) == ZVP_SHOOT_CONTEXT_MOVIE);
+    o.active |= ZVP_SHOOT_OBS_RECORDING;
+    assert(zvp_shoot_observe_context(&o) == ZVP_SHOOT_CONTEXT_MOVIE);
+    o.category = ZVP_SHOOT_CONTEXT_SQ;
+    assert(zvp_shoot_observe_context(&o) == ZVP_SHOOT_CONTEXT_SQ);
+    o.active = 0;
+    assert(zvp_shoot_observe_context(&o) == ZVP_SHOOT_CONTEXT_UNKNOWN);
+    o.category = ZVP_SHOOT_CONTEXT_UNKNOWN;
+    assert(zvp_shoot_observe_context(&o) == ZVP_SHOOT_CONTEXT_UNKNOWN);
+    o.known = ZVP_SHOOT_OBS_PB_OPEN;
+    o.active = ZVP_SHOOT_OBS_PB_OPEN;
+    assert(zvp_shoot_observe_context(&o) == ZVP_SHOOT_CONTEXT_PLAYBACK);
+    o.known = 0;
+    assert(zvp_shoot_observe_context(&o) == ZVP_SHOOT_CONTEXT_UNKNOWN);
+}
+
 int main(void) {
+    test_observer();
     zvp_input_state_t st;
     uint64_t now = 0;
     zvp_input_init(&st, 0);
@@ -99,6 +138,6 @@ int main(void) {
     CHECK(ZVP_KEY_ZOOM_T, true, PASS);
     CHECK(ZVP_KEY_ZOOM_T, false, PASS);
 
-    puts("PASS: shooting-only lever policy, 54 routed packet assertions, slot-free mapping");
+    puts("PASS: shooting-only lever policy, 54 routed packet assertions, 24 context checks, slot-free mapping");
     return 0;
 }

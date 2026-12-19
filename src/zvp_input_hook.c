@@ -204,8 +204,13 @@ static const zvp_zoom_func_meta_t k_zoom_func_table[ZVP_ZOOM_FUNC_COUNT] = {
     /* Host proof of concept; intentionally not exposed in the camera menu. */
     [ZVP_ZOOM_FUNC_SHOOT_LOCK] = {
         0u, ZVP_ZOOM_SLOT_NONE, 0u, 0u,
-        "拍摄拨杆锁定", "Shooting Lever Lock", "Khóa cần khi chụp",
-        "撮影レバーロック", "ล็อกก้านถ่ายภาพ"
+#if defined(ZVP_HOST_TEST) && ZVP_HOST_TEST
+        "Shooting Lever Lock", "Shooting Lever Lock", "Shooting Lever Lock",
+        "Shooting Lever Lock", "Shooting Lever Lock"
+#else
+        "原厂默认(变焦)", "Stock (Zoom)", "Mặc định (zoom)",
+        "標準 (ズーム)", "ค่าเดิม (ซูม)"
+#endif
     },
 };
 
@@ -370,6 +375,25 @@ void zvp_input_select_zoom_func(zvp_input_state_t *st, bool is_w, zvp_zoom_func_
     zvp_zoom_func_t w = is_w ? func : st->zoom_w_func;
     zvp_zoom_func_t t = is_w ? st->zoom_t_func : func;
     zvp_input_set_zoom_map(st, w, t);
+}
+
+zvp_shoot_context_t zvp_shoot_observe_context(const zvp_shoot_observation_t *obs)
+{
+    if (!obs) return ZVP_SHOOT_CONTEXT_UNKNOWN;
+    const uint32_t active = obs->known & obs->active;
+    if (active & (ZVP_SHOOT_OBS_PB | ZVP_SHOOT_OBS_PB_OPEN))
+        return ZVP_SHOOT_CONTEXT_PLAYBACK;
+    if (active & (ZVP_SHOOT_OBS_MENU | ZVP_SHOOT_OBS_FN |
+                  ZVP_SHOOT_OBS_QNAVI | ZVP_SHOOT_OBS_CAUTION))
+        return ZVP_SHOOT_CONTEXT_NATIVE_UI;
+    if ((obs->known & ZVP_SHOOT_OBS_REQUIRED) != ZVP_SHOOT_OBS_REQUIRED)
+        return ZVP_SHOOT_CONTEXT_UNKNOWN;
+    if (obs->category == ZVP_SHOOT_CONTEXT_STILL)
+        return (active & (ZVP_SHOOT_OBS_MOVIE | ZVP_SHOOT_OBS_RECORDING))
+            ? ZVP_SHOOT_CONTEXT_UNKNOWN : ZVP_SHOOT_CONTEXT_STILL;
+    if (obs->category == ZVP_SHOOT_CONTEXT_MOVIE || obs->category == ZVP_SHOOT_CONTEXT_SQ)
+        return (active & ZVP_SHOOT_OBS_MOVIE) ? obs->category : ZVP_SHOOT_CONTEXT_UNKNOWN;
+    return ZVP_SHOOT_CONTEXT_UNKNOWN;
 }
 
 void zvp_input_set_shoot_lock_context(zvp_input_state_t *st, zvp_shoot_context_t context)

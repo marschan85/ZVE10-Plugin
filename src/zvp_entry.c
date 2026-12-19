@@ -2358,6 +2358,100 @@ static void process_sound_resume_if_needed(uint64_t now)
 
 enum { INPUT_SLIDE = 1, INPUT_SERVANT, INPUT_CALLBACK, INPUT_CREATE };
 
+#if defined(ZVP_SHOOT_LOCK_DIAGNOSTICS) && ZVP_SHOOT_LOCK_DIAGNOSTICS
+/* Shadow observation only. No calls into Sony getters from the input
+ * threads; no change to stock routing. Independent bounded try-lock queue
+ * avoids blocking or sharing the existing keylog producer state. */
+#define SHOOT_DIAG_QUEUE 32u
+typedef struct {
+    uint32_t event, value, ms, sample_ms;
+    uint8_t source, context;
+    bool sampled;
+} shoot_diag_event_t;
+static struct {
+    unsigned lock, head, tail, dropped;
+    uint32_t sample_ms;
+    zvp_shoot_context_t context;
+    bool sampled;
+    shoot_diag_event_t queue[SHOOT_DIAG_QUEUE];
+} s_shoot_diag;
+
+static void shoot_diag_event(uint32_t event, uint32_t value, uint8_t source, uint32_t now)
+{
+    if (!__sync_bool_compare_and_swap(&s_shoot_diag.lock, 0u, 1u)) {
+        __sync_fetch_and_add(&s_shoot_diag.dropped, 1u);
+        return;
+    }
+    unsigned next = (s_shoot_diag.tail + 1u) % SHOOT_DIAG_QUEUE;
+    if (next != s_shoot_diag.head) {
+        s_shoot_diag.queue[s_shoot_diag.tail] = (shoot_diag_event_t){
+            .event = event, .value = value, .ms = now,
+            .sample_ms = s_shoot_diag.sample_ms, .source = source,
+            .context = (uint8_t)s_shoot_diag.context, .sampled = s_shoot_diag.sampled};
+        s_shoot_diag.tail = next;
+    } else {
+        __sync_fetch_and_add(&s_shoot_diag.dropped, 1u);
+    }
+    __sync_lock_release(&s_shoot_diag.lock);
+}
+
+static void shoot_diag_step(uint64_t now)
+{
+    static uint64_t last_poll;
+    static unsigned context_logs, event_logs, last_dropped;
+    static zvp_shoot_observation_t last_obs;
+    static bool last_valid;
+    if (zvp_runtime_is_power_quiescing()) return;
+    if (!last_poll || now - last_poll >= 120u) {
+        last_poll = now;
+        zvp_shoot_observation_t obs;
+        zvp_bridge_observe_shoot_context(&obs);
+        zvp_shoot_context_t context = zvp_shoot_observe_context(&obs);
+        uint32_t sample_ms = (uint32_t)zvp_monotonic_ms();
+        if (__sync_bool_compare_and_swap(&s_shoot_diag.lock, 0u, 1u)) {
+            s_shoot_diag.sample_ms = sample_ms;
+            s_shoot_diag.context = context;
+            s_shoot_diag.sampled = true;
+            __sync_lock_release(&s_shoot_diag.lock);
+        }
+        if (!last_valid || obs.known != last_obs.known || obs.active != last_obs.active ||
+            obs.category != last_obs.category) {
+            if (context_logs++ < 128u) {
+                zvp_logf("[shootdiag] state ms=%u known=%02x active=%02x category=%u context=%u",
+                         sample_ms, (unsigned)obs.known, (unsigned)obs.active,
+                         (unsigned)obs.category, (unsigned)context);
+            }
+            last_obs = obs;
+            last_valid = true;
+        }
+    }
+    /* Copy under the lock, log only after release (never I/O on input threads). */
+    shoot_diag_event_t local[SHOOT_DIAG_QUEUE];
+    unsigned count = 0;
+    if (__sync_bool_compare_and_swap(&s_shoot_diag.lock, 0u, 1u)) {
+        while (s_shoot_diag.head != s_shoot_diag.tail) {
+            local[count++] = s_shoot_diag.queue[s_shoot_diag.head];
+            s_shoot_diag.head = (s_shoot_diag.head + 1u) % SHOOT_DIAG_QUEUE;
+        }
+        __sync_lock_release(&s_shoot_diag.lock);
+    }
+    for (unsigned i = 0; i < count && event_logs < 512u; ++i) {
+        const shoot_diag_event_t *e = &local[i];
+        uint32_t age = e->ms - e->sample_ms;
+        unsigned context = e->sampled && age <= 250u ? e->context : ZVP_SHOOT_CONTEXT_UNKNOWN;
+        zvp_logf("[shootdiag] event #%u ms=%u src=%u id=%08x value=%08x context=%u age_ms=%u",
+                 ++event_logs, e->ms, (unsigned)e->source, e->event, e->value,
+                 context, e->sampled ? age : UINT32_MAX);
+    }
+    unsigned dropped = __atomic_load_n(&s_shoot_diag.dropped, __ATOMIC_RELAXED);
+    if (dropped != last_dropped) {
+        last_dropped = dropped;
+        zvp_logf("[shootdiag] dropped=%u", dropped);
+    }
+}
+#endif
+
+
 static void drain_keylog(void)
 {
     static uint32_t key_logs, rocker_logs, wheel_logs;
@@ -2532,6 +2626,9 @@ static void runtime_on_animate_at(uint64_t now)
     /* Submit the dial before background work and logging can delay this frame. */
     bool dial_redraw = false;
     runtime_step_mode_dial(now, &dial_redraw);
+#if defined(ZVP_SHOOT_LOCK_DIAGNOSTICS) && ZVP_SHOOT_LOCK_DIAGNOSTICS
+    shoot_diag_step(now);
+#endif
     if (dial_redraw && g_rt.input.mode_dial_visible && g_rt.lvgl.disp) {
         uint64_t draw_start = g_rt.mode_dial.dial.moving ? zvp_monotonic_ms() : 0u;
         lv_refr_now(g_rt.lvgl.disp);
@@ -3461,6 +3558,9 @@ static uint32_t dispatch_event_fast(const zvp_infra_input_event_t *ev, bool nati
         static zvp_keylog_sample_t last[8];
         unsigned index = (keycode & 0x1cu) >> 2;
         uint8_t source = native_slide ? INPUT_SLIDE : servant ? INPUT_SERVANT : INPUT_CALLBACK;
+#if defined(ZVP_SHOOT_LOCK_DIAGNOSTICS) && ZVP_SHOOT_LOCK_DIAGNOSTICS
+        shoot_diag_event(keycode, ev->w2, source, (uint32_t)now);
+#endif
         if (last[index].source != source || last[index].consumed != consumed ||
             memcmp(&last[index].event, ev, sizeof(*ev)) != 0) {
             last[index] = (zvp_keylog_sample_t){*ev, (uint32_t)now, source, consumed};
@@ -4046,6 +4146,11 @@ void *_ZN12InputService11createEventEmh(void *self, unsigned long ev_id, unsigne
     static long center_press_tid;
     uint32_t event = (uint32_t)ev_id;
     uint32_t base = event & 0xfffffff0u;
+#if defined(ZVP_SHOOT_LOCK_DIAGNOSTICS) && ZVP_SHOOT_LOCK_DIAGNOSTICS
+    if (g_rt.plugin_active && (base == ZVP_KEY_ZOOM_W || base == ZVP_KEY_ZOOM_T)) {
+        shoot_diag_event(event, (uint32_t)flag, INPUT_CREATE, (uint32_t)zvp_monotonic_ms());
+    }
+#endif
 #if ZVP_FEAT_ZOOM_LEVER
     if (g_rt.plugin_active && base == ZVP_KEY_ENTER && flag == 4u) {
         if (__atomic_load_n(&replay_tid, __ATOMIC_ACQUIRE) == tid)

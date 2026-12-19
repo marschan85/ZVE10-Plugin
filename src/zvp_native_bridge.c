@@ -2211,6 +2211,54 @@ bool zvp_bridge_picture_profile_apply(int pp)
     return true; /* 生效由驱动另行读回 */
 }
 
+#if defined(ZVP_SHOOT_LOCK_DIAGNOSTICS) && ZVP_SHOOT_LOCK_DIAGNOSTICS
+/* UI thread only. Reuse the upstream native status API; do not bypass the
+ * existing firmware-specific signature guard on the category reader. */
+void zvp_bridge_observe_shoot_context(zvp_shoot_observation_t *out)
+{
+    if (!out) return;
+    memset(out, 0, sizeof(*out));
+    expmode_resolve();
+    static zvp_dial_fn_view_flag_t caution;
+    static bool caution_probed;
+    if (!caution_probed) {
+        caution = (zvp_dial_fn_view_flag_t)zvp_hal_find_sym(
+            "_ZN27CmnForUseMultipleViewStatus20getCautionModeStatusEv",
+            "/usr/lib/viewUnified2.so");
+        caution_probed = true;
+    }
+    const struct {
+        uint32_t bit;
+        zvp_dial_fn_view_flag_t fn;
+    } checks[] = {
+        { ZVP_SHOOT_OBS_PB, s_expmode.pb },
+        { ZVP_SHOOT_OBS_PB_OPEN, s_expmode.pb_open },
+        { ZVP_SHOOT_OBS_MENU, s_expmode.menu },
+        { ZVP_SHOOT_OBS_FN, s_expmode.fn_menu },
+        { ZVP_SHOOT_OBS_QNAVI, s_expmode.qnavi_menu },
+        { ZVP_SHOOT_OBS_CAUTION, caution },
+        { ZVP_SHOOT_OBS_MOVIE, s_expmode.movie_mode },
+        { ZVP_SHOOT_OBS_RECORDING, s_expmode.movie_running },
+    };
+    for (unsigned i = 0; i < sizeof(checks)/sizeof(checks[0]); ++i) {
+        if (!checks[i].fn) continue;
+        int value = checks[i].fn();
+        if (value != 0 && value != 1) continue;
+        out->known |= checks[i].bit;
+        if (value) out->active |= checks[i].bit;
+    }
+    uint8_t cat;
+    if (zvp_bridge_shoot_category_read(&cat)) {
+        switch (cat) {
+        case ZVP_DIAL_CATEGORY_STILL: out->category = ZVP_SHOOT_CONTEXT_STILL; break;
+        case ZVP_DIAL_CATEGORY_MOVIE: out->category = ZVP_SHOOT_CONTEXT_MOVIE; break;
+        case ZVP_DIAL_CATEGORY_SQ: out->category = ZVP_SHOOT_CONTEXT_SQ; break;
+        default: break;
+        }
+    }
+}
+#endif
+
 void zvp_bridge_read_shoot_state(zvp_shoot_state_t *out)
 {
     if (!out) {

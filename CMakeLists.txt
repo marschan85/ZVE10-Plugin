@@ -146,6 +146,18 @@ foreach(_f IN LISTS ZVP_ALL_FEATURES)
 endforeach()
 message(STATUS "[ZVP] Profile=${ZVP_PROFILE_UPPER} Enabled=[${ZVP_ENABLED_FEAT_LIST}] Disabled=[${ZVP_DISABLED_FEAT_LIST}]")
 
+# Development branch: the exact CUSTOM/ZOOM_LEVER-only combination is the
+# observation build. No RAW/AWB runtime patches; no actual lever lock.
+# Existing manual Custom Plugin Build can select this without a workflow edit.
+if(ZVP_PROFILE_UPPER STREQUAL "CUSTOM" AND "${ZVP_ENABLED_FEAT_LIST}" STREQUAL "ZOOM_LEVER")
+    set(ZVP_EFF_RAW14_PATCH OFF)
+    set(ZVP_EFF_AWB_PATCH OFF)
+    set(ZVP_ENABLE_CAPTURE_PROBE OFF)
+    list(APPEND ZVP_FEAT_DEFS "ZVP_SHOOT_LOCK_DIAGNOSTICS=1")
+    message(STATUS "[ZVP] SHOOT_LOCK_DIAGNOSTICS=ON; RAW14=OFF; AWB=OFF; CAPTURE_PROBE=OFF")
+endif()
+
+
 # 复用 third_party/lvgl/src/libs/tjpgd（ChaN TJpgDec）：
 # 源码不修改子模块，在构建目录生成一份启用 1/1..1/8 原生缩放的配置副本。
 set(ZVP_TJPGD_SRC_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/lvgl/src/libs/tjpgd")

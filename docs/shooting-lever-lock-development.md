@@ -1,6 +1,6 @@
-# Shooting Lever Lock — experimental host prototype
+# Shooting Lever Lock — experimental development record
 
-**Not installable.** This branch is an offline proof of concept, not a firmware
+**Not installable.** Initial phase: this branch was an offline proof of concept, not a firmware
 release. The proposed lock is not selectable in camera builds and the experimental
 mapping migrates to Stock outside host testing. No device testing has occurred.
 
@@ -93,3 +93,33 @@ intentionally absent from this observation build.
 
 Host checks: 54 simulated lever packet assertions plus 24 observer assertions.
 The 2.02 device, ARM cross-build, and complete runtime integration remain pending.
+
+## Phase 3B — active runtime candidate (unvalidated on camera)
+
+The 2.02 camera observations confirmed all eight status flags, all three
+shooting categories and native playback/menu/Fn/caution states. Recording
+from still mode had category STILL with both native movie and recording
+flags set; this combination now classifies as movie. A lone inconsistent
+movie/recording flag is still unknown.
+
+The exact CUSTOM / ZOOM_LEVER-only build now enables
+`SHOOT_LOCK_ACTIVE=ON` in addition to diagnostics. It intercepts only the
+observed W/T `InputService::createEvent` IDs (base 0x15010200 / 0x15010210,
+suffixes 1/2/4 and 5/6/8, flag 4). The raw callback remains stock; no broad
+thread suppression is added. The existing experimental mapping remains
+host-only. The active test is automatic when both lever mappings are Stock;
+normal upstream remappings are not changed. No warning/config library is
+patched by this feature.
+
+New gestures require two consecutive matching UI observations, a snapshot
+no older than 200 ms, no other recent panel/touch transition event (400 ms),
+no native playback/menu fast veto, and a normal plugin-active state.
+Unknown, stale or conflicting contexts fail open. Each direction latches
+the decision through both observed streams' release edges, including
+repeats and changes of context. Direct event logs include `blocked=0/1`.
+Timing guard is conservative; rapid transitions can still allow a warning.
+The host tests cover the observed native route, unrelated keys, stale and
+invalid states, independent directions and wraparound; ARM build and
+real hardware interception effectiveness are not yet confirmed. Do not
+deploy before CI/ABI checks and supervised replacement/rollback review.
+Keep the old diagnostic binary and recovery backups. No new UI strings.

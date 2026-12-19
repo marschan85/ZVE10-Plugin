@@ -388,12 +388,66 @@ zvp_shoot_context_t zvp_shoot_observe_context(const zvp_shoot_observation_t *obs
         return ZVP_SHOOT_CONTEXT_NATIVE_UI;
     if ((obs->known & ZVP_SHOOT_OBS_REQUIRED) != ZVP_SHOOT_OBS_REQUIRED)
         return ZVP_SHOOT_CONTEXT_UNKNOWN;
-    if (obs->category == ZVP_SHOOT_CONTEXT_STILL)
-        return (active & (ZVP_SHOOT_OBS_MOVIE | ZVP_SHOOT_OBS_RECORDING))
-            ? ZVP_SHOOT_CONTEXT_UNKNOWN : ZVP_SHOOT_CONTEXT_STILL;
+    if (obs->category == ZVP_SHOOT_CONTEXT_STILL) {
+        /* 2.02 allows recording from still mode. Both native movie and
+         * recording flags must agree (observed on camera). */
+        const uint32_t video = ZVP_SHOOT_OBS_MOVIE | ZVP_SHOOT_OBS_RECORDING;
+        if ((active & video) == video) return ZVP_SHOOT_CONTEXT_MOVIE;
+        return (active & video) ? ZVP_SHOOT_CONTEXT_UNKNOWN : ZVP_SHOOT_CONTEXT_STILL;
+    }
     if (obs->category == ZVP_SHOOT_CONTEXT_MOVIE || obs->category == ZVP_SHOOT_CONTEXT_SQ)
         return (active & ZVP_SHOOT_OBS_MOVIE) ? obs->category : ZVP_SHOOT_CONTEXT_UNKNOWN;
     return ZVP_SHOOT_CONTEXT_UNKNOWN;
+}
+
+/* A packed timestamp and context provide one atomic UI-to-input snapshot.
+ * Time is quantized to 8 ms, with unsigned wrap at roughly 49 days. */
+uint32_t zvp_shoot_gate_sample(zvp_shoot_context_t context, uint32_t now)
+{
+    return ((now >> 3) << 3) | ((uint32_t)context & 7u);
+}
+
+bool zvp_shoot_gate_ready(uint32_t sample, uint32_t now, uint32_t last_other)
+{
+    unsigned context = sample & 7u;
+    return context >= ZVP_SHOOT_CONTEXT_STILL && context <= ZVP_SHOOT_CONTEXT_SQ &&
+           (uint32_t)(now - (sample & ~7u)) <= 200u &&
+           (uint32_t)(now - last_other) >= 400u;
+}
+
+bool zvp_shoot_gate_route(zvp_shoot_gate_t *gate, uint32_t event, unsigned flag, bool ready)
+{
+    if (!gate || flag != 4u) return false;
+    uint32_t base = event & ~15u;
+    if (base != ZVP_KEY_ZOOM_W && base != ZVP_KEY_ZOOM_T) return false;
+    uint32_t *word = base == ZVP_KEY_ZOOM_W ? &gate->w : &gate->t;
+    unsigned edge = event & 15u;
+    unsigned bit;
+    bool press = edge == 2u || edge == 6u;
+    bool repeat = edge == 4u || edge == 8u;
+    bool release = edge == 1u || edge == 5u;
+    if (!press && !repeat && !release) return false;
+    bit = (edge == 2u || edge == 4u || edge == 1u) ? 1u : 2u;
+    /* Bits 0/1: active streams; bit 2: direction owned by lock. */
+    uint32_t old, next;
+    bool block;
+    do {
+        old = __atomic_load_n(word, __ATOMIC_ACQUIRE);
+        next = old;
+        if (press) {
+            if (!(old & 3u)) next = ready ? 4u : 0u;
+            next |= bit;
+            block = (next & 4u) != 0u;
+        } else {
+            block = (old & bit) && (old & 4u);
+            if (release) {
+                next &= ~bit;
+                if (!(next & 3u)) next = 0u;
+            }
+        }
+    } while (!__atomic_compare_exchange_n(word, &old, next, false,
+                                           __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE));
+    return block;
 }
 
 void zvp_input_set_shoot_lock_context(zvp_input_state_t *st, zvp_shoot_context_t context)

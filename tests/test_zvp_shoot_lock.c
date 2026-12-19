@@ -29,6 +29,11 @@ static void test_observer(void)
     }
     o.active = ZVP_SHOOT_OBS_MOVIE;
     assert(zvp_shoot_observe_context(&o) == ZVP_SHOOT_CONTEXT_UNKNOWN);
+    o.active |= ZVP_SHOOT_OBS_RECORDING;
+    assert(zvp_shoot_observe_context(&o) == ZVP_SHOOT_CONTEXT_MOVIE);
+    o.active = ZVP_SHOOT_OBS_RECORDING;
+    assert(zvp_shoot_observe_context(&o) == ZVP_SHOOT_CONTEXT_UNKNOWN);
+    o.active = ZVP_SHOOT_OBS_MOVIE;
     o.category = ZVP_SHOOT_CONTEXT_MOVIE;
     assert(zvp_shoot_observe_context(&o) == ZVP_SHOOT_CONTEXT_MOVIE);
     o.active |= ZVP_SHOOT_OBS_RECORDING;
@@ -46,8 +51,53 @@ static void test_observer(void)
     assert(zvp_shoot_observe_context(&o) == ZVP_SHOOT_CONTEXT_UNKNOWN);
 }
 
+static void test_native_gate(void)
+{
+    zvp_shoot_gate_t gate = {0};
+    /* Actual observed createEvent sequence, both directions. */
+    for (unsigned d = 0; d < 2; ++d) {
+        uint32_t base = d ? ZVP_KEY_ZOOM_W : ZVP_KEY_ZOOM_T;
+        assert(!zvp_shoot_gate_route(&gate, base | 4u, 4, true)); /* orphan repeat */
+        assert(!zvp_shoot_gate_route(&gate, base | 1u, 4, true)); /* orphan release */
+        assert(!zvp_shoot_gate_route(&gate, base | 2u, 3, true)); /* wrong flag */
+        assert(!zvp_shoot_gate_route(&gate, base | 3u, 4, true)); /* unknown edge */
+        assert(zvp_shoot_gate_route(&gate, base | 2u, 4, true));
+        assert(zvp_shoot_gate_route(&gate, base | 6u, 4, false));
+        assert(zvp_shoot_gate_route(&gate, base | 4u, 4, false));
+        assert(zvp_shoot_gate_route(&gate, base | 8u, 4, false));
+        assert(zvp_shoot_gate_route(&gate, base | 1u, 4, false));
+        assert(zvp_shoot_gate_route(&gate, base | 5u, 4, false));
+        assert(!zvp_shoot_gate_route(&gate, base | 2u, 4, false));
+        assert(!zvp_shoot_gate_route(&gate, base | 6u, 4, true));
+        assert(!zvp_shoot_gate_route(&gate, base | 4u, 4, true));
+        assert(!zvp_shoot_gate_route(&gate, base | 8u, 4, true));
+        assert(!zvp_shoot_gate_route(&gate, base | 5u, 4, true));
+        assert(!zvp_shoot_gate_route(&gate, base | 1u, 4, true));
+    }
+    assert(!gate.w && !gate.t);
+    assert(!zvp_shoot_gate_route(&gate, ZVP_KEY_PLAY | 2u, 4, true));
+    assert(!zvp_shoot_gate_route(&gate, ZVP_KEY_MENU | 2u, 4, true));
+    assert(!zvp_shoot_gate_route(&gate, ZVP_KEY_FN | 2u, 4, true));
+    assert(!zvp_shoot_gate_route(&gate, ZVP_KEY_ENTER | 2u, 4, true));
+    assert(!zvp_shoot_gate_route(&gate, ZVP_KEY_POWER | 2u, 4, true));
+    assert(zvp_shoot_gate_route(&gate, ZVP_KEY_ZOOM_W | 2u, 4, true));
+    assert(!zvp_shoot_gate_route(&gate, ZVP_KEY_ZOOM_T | 2u, 4, false));
+    assert(zvp_shoot_gate_route(&gate, ZVP_KEY_ZOOM_W | 1u, 4, false));
+    assert(!zvp_shoot_gate_route(&gate, ZVP_KEY_ZOOM_T | 1u, 4, true));
+    for (unsigned context = 0; context <= 5; context++) {
+        uint32_t sample = zvp_shoot_gate_sample((zvp_shoot_context_t)context, 1000);
+        assert(zvp_shoot_gate_ready(sample, 1000, 0) == (context >= 1 && context <= 3));
+        assert(!zvp_shoot_gate_ready(sample, 1201, 0)); /* stale */
+        assert(!zvp_shoot_gate_ready(sample, 1005, 1000)); /* transition */
+    }
+    assert(zvp_shoot_gate_ready(zvp_shoot_gate_sample(ZVP_SHOOT_CONTEXT_STILL,
+                                                     UINT32_MAX - 15u), 8, UINT32_MAX - 500u));
+    assert(!zvp_shoot_gate_ready(0, 1000, 0));
+}
+
 int main(void) {
     test_observer();
+    test_native_gate();
     zvp_input_state_t st;
     uint64_t now = 0;
     zvp_input_init(&st, 0);
@@ -138,6 +188,6 @@ int main(void) {
     CHECK(ZVP_KEY_ZOOM_T, true, PASS);
     CHECK(ZVP_KEY_ZOOM_T, false, PASS);
 
-    puts("PASS: shooting-only lever policy, 54 routed packet assertions, 24 context checks, slot-free mapping");
+    puts("PASS: shooting-only lever policy, raw and native event routes, fresh context checks, slot-free mapping");
     return 0;
 }

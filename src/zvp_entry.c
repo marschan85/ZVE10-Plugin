@@ -2363,10 +2363,16 @@ enum { INPUT_SLIDE = 1, INPUT_SERVANT, INPUT_CALLBACK, INPUT_CREATE };
  * threads; no change to stock routing. Independent bounded try-lock queue
  * avoids blocking or sharing the existing keylog producer state. */
 #define SHOOT_DIAG_QUEUE 32u
+#if defined(ZVP_SHOOT_LOCK_ACTIVE) && ZVP_SHOOT_LOCK_ACTIVE
+static zvp_shoot_gate_t s_shoot_gate;
+static uint32_t s_shoot_gate_sample;
+static uint32_t s_shoot_gate_other;
+#endif
+
 typedef struct {
     uint32_t event, value, ms, sample_ms;
     uint8_t source, context;
-    bool sampled;
+    bool sampled, blocked;
 } shoot_diag_event_t;
 static struct {
     unsigned lock, head, tail, dropped;
@@ -2376,7 +2382,7 @@ static struct {
     shoot_diag_event_t queue[SHOOT_DIAG_QUEUE];
 } s_shoot_diag;
 
-static void shoot_diag_event(uint32_t event, uint32_t value, uint8_t source, uint32_t now)
+static void shoot_diag_event(uint32_t event, uint32_t value, uint8_t source, uint32_t now, bool blocked)
 {
     if (!__sync_bool_compare_and_swap(&s_shoot_diag.lock, 0u, 1u)) {
         __sync_fetch_and_add(&s_shoot_diag.dropped, 1u);
@@ -2387,7 +2393,8 @@ static void shoot_diag_event(uint32_t event, uint32_t value, uint8_t source, uin
         s_shoot_diag.queue[s_shoot_diag.tail] = (shoot_diag_event_t){
             .event = event, .value = value, .ms = now,
             .sample_ms = s_shoot_diag.sample_ms, .source = source,
-            .context = (uint8_t)s_shoot_diag.context, .sampled = s_shoot_diag.sampled};
+            .context = (uint8_t)s_shoot_diag.context, .sampled = s_shoot_diag.sampled,
+            .blocked = blocked};
         s_shoot_diag.tail = next;
     } else {
         __sync_fetch_and_add(&s_shoot_diag.dropped, 1u);
@@ -2408,6 +2415,16 @@ static void shoot_diag_step(uint64_t now)
         zvp_bridge_observe_shoot_context(&obs);
         zvp_shoot_context_t context = zvp_shoot_observe_context(&obs);
         uint32_t sample_ms = (uint32_t)zvp_monotonic_ms();
+#if defined(ZVP_SHOOT_LOCK_ACTIVE) && ZVP_SHOOT_LOCK_ACTIVE
+        /* Require two consecutive matching observations before a new gesture
+         * can be blocked. Any inconsistent or old sample is pass-through. */
+        static zvp_shoot_context_t previous_context;
+        zvp_shoot_context_t confirmed = context == previous_context
+                                      ? context : ZVP_SHOOT_CONTEXT_UNKNOWN;
+        previous_context = context;
+        __atomic_store_n(&s_shoot_gate_sample, zvp_shoot_gate_sample(confirmed, sample_ms),
+                         __ATOMIC_RELEASE);
+#endif
         if (__sync_bool_compare_and_swap(&s_shoot_diag.lock, 0u, 1u)) {
             s_shoot_diag.sample_ms = sample_ms;
             s_shoot_diag.context = context;
@@ -2439,9 +2456,9 @@ static void shoot_diag_step(uint64_t now)
         const shoot_diag_event_t *e = &local[i];
         uint32_t age = e->ms - e->sample_ms;
         unsigned context = e->sampled && age <= 250u ? e->context : ZVP_SHOOT_CONTEXT_UNKNOWN;
-        zvp_logf("[shootdiag] event #%u ms=%u src=%u id=%08x value=%08x context=%u age_ms=%u",
+        zvp_logf("[shootdiag] event #%u ms=%u src=%u id=%08x value=%08x context=%u age_ms=%u blocked=%u",
                  ++event_logs, e->ms, (unsigned)e->source, e->event, e->value,
-                 context, e->sampled ? age : UINT32_MAX);
+                 context, e->sampled ? age : UINT32_MAX, (unsigned)e->blocked);
     }
     unsigned dropped = __atomic_load_n(&s_shoot_diag.dropped, __ATOMIC_RELAXED);
     if (dropped != last_dropped) {
@@ -3414,6 +3431,12 @@ static uint32_t dispatch_event_fast(const zvp_infra_input_event_t *ev, bool nati
         return ZVP_ACT_NONE;
     }
 
+#if defined(ZVP_SHOOT_LOCK_ACTIVE) && ZVP_SHOOT_LOCK_ACTIVE
+    /* Any other panel input can initiate a native-view transition. */
+    if ((ev->w0 & 0xffff0000u) == 0x15010000u &&
+        !zvp_input_is_zoom_keycode(ev->w0))
+        __atomic_store_n(&s_shoot_gate_other, (uint32_t)zvp_monotonic_ms(), __ATOMIC_RELEASE);
+#endif
     if (is_touch_event(ev)) {
         /* libObj.so 0x11cb80 (callback_tp_raw) / 0x11e6ae 与实机坐标确认：
          * _InfraInputEvent 偏移 +4 (w1 低16位) = Y (0..479)，偏移 +6 (w1 高16位) = X (0..639) */
@@ -3559,7 +3582,7 @@ static uint32_t dispatch_event_fast(const zvp_infra_input_event_t *ev, bool nati
         unsigned index = (keycode & 0x1cu) >> 2;
         uint8_t source = native_slide ? INPUT_SLIDE : servant ? INPUT_SERVANT : INPUT_CALLBACK;
 #if defined(ZVP_SHOOT_LOCK_DIAGNOSTICS) && ZVP_SHOOT_LOCK_DIAGNOSTICS
-        shoot_diag_event(keycode, ev->w2, source, (uint32_t)now);
+        shoot_diag_event(keycode, ev->w2, source, (uint32_t)now, consumed);
 #endif
         if (last[index].source != source || last[index].consumed != consumed ||
             memcmp(&last[index].event, ev, sizeof(*ev)) != 0) {
@@ -4148,8 +4171,29 @@ void *_ZN12InputService11createEventEmh(void *self, unsigned long ev_id, unsigne
     uint32_t base = event & 0xfffffff0u;
 #if defined(ZVP_SHOOT_LOCK_DIAGNOSTICS) && ZVP_SHOOT_LOCK_DIAGNOSTICS
     if (g_rt.plugin_active && (base == ZVP_KEY_ZOOM_W || base == ZVP_KEY_ZOOM_T)) {
-        shoot_diag_event(event, (uint32_t)flag, INPUT_CREATE, (uint32_t)zvp_monotonic_ms());
+        uint32_t now_ms = (uint32_t)zvp_monotonic_ms();
+        bool blocked = false;
+#if defined(ZVP_SHOOT_LOCK_ACTIVE) && ZVP_SHOOT_LOCK_ACTIVE
+        bool ready = !zvp_runtime_is_power_quiescing() &&
+                     g_rt.input.zoom_w_func == ZVP_ZOOM_FUNC_STOCK &&
+                     g_rt.input.zoom_t_func == ZVP_ZOOM_FUNC_STOCK &&
+                     !g_rt.input.menu_visible && !g_rt.input.lut_drawer_open &&
+                     zvp_shoot_gate_ready(__atomic_load_n(&s_shoot_gate_sample, __ATOMIC_ACQUIRE),
+                                         now_ms,
+                                         __atomic_load_n(&s_shoot_gate_other, __ATOMIC_ACQUIRE));
+        /* Positive fast vetoes complement the cached native-view observation. */
+        if (ready && (is_playback_open_fast() || is_native_ui_open_fast())) ready = false;
+        blocked = zvp_shoot_gate_route(&s_shoot_gate, event, flag, ready);
+#endif
+        shoot_diag_event(event, (uint32_t)flag, INPUT_CREATE, now_ms, blocked);
+        if (blocked) return NULL;
     }
+#if defined(ZVP_SHOOT_LOCK_ACTIVE) && ZVP_SHOOT_LOCK_ACTIVE
+    else if (g_rt.plugin_active && ((event & 0xffff0000u) == 0x15010000u ||
+                                    is_touch_event_id(ev_id))) {
+        __atomic_store_n(&s_shoot_gate_other, (uint32_t)zvp_monotonic_ms(), __ATOMIC_RELEASE);
+    }
+#endif
 #endif
 #if ZVP_FEAT_ZOOM_LEVER
     if (g_rt.plugin_active && base == ZVP_KEY_ENTER && flag == 4u) {

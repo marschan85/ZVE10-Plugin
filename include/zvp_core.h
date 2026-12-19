@@ -468,6 +468,17 @@ typedef enum {
     ZVP_SHOOT_CONTEXT_NATIVE_UI
 } zvp_shoot_context_t;
 void zvp_input_set_shoot_lock_context(zvp_input_state_t *st, zvp_shoot_context_t context);
+/* Native createEvent route, deliberately restricted to observed IDs/flag.
+ * Two independent direction states, each tracks both primary/aux edges.
+ * Atomic 32-bit words allow direct callbacks from different input threads. */
+typedef struct {
+    uint32_t w;
+    uint32_t t;
+} zvp_shoot_gate_t;
+bool zvp_shoot_gate_route(zvp_shoot_gate_t *gate, uint32_t event, unsigned flag, bool ready);
+bool zvp_shoot_gate_ready(uint32_t sample, uint32_t now, uint32_t last_other);
+uint32_t zvp_shoot_gate_sample(zvp_shoot_context_t context, uint32_t now);
+
 /* Read-only diagnostic observations. A missing or non-boolean native getter
  * is unknown, never equivalent to false. Category is verified separately. */
 enum {

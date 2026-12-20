@@ -3873,10 +3873,11 @@ static void test_zoom_lever_remap(void)
     assert(zvp_input_process_key(&st, ZVP_KEY_ZOOM_T, true, 500u) == ZVP_ACT_CONSUME_SYS);
     assert(zvp_input_process_key(&st, ZVP_KEY_ZOOM_T_AUX, false, 510u) == ZVP_ACT_CONSUME_SYS);
 
-    /* 3. 回放模式：重映射端透传原厂缩放，禁用端保持禁用 */
+    /* 3. 回放模式：W/T 均透传原厂缩放，即使 T 在拍摄态被禁用 */
     st.playback_active = true;
     assert(zvp_input_process_key(&st, ZVP_KEY_ZOOM_W, true, 600u) == ZVP_ACT_NONE);
-    assert(zvp_input_process_key(&st, ZVP_KEY_ZOOM_T, true, 610u) == ZVP_ACT_CONSUME_SYS);
+    assert(zvp_input_process_key(&st, ZVP_KEY_ZOOM_T, true, 610u) == ZVP_ACT_NONE);
+    assert(zvp_input_process_key(&st, ZVP_KEY_ZOOM_T_AUX, false, 611u) == ZVP_ACT_NONE);
     st.playback_active = false;
 
     /* 4. 菜单开启状态：W/T 全吞掉以免透传 */

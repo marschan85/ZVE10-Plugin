@@ -906,6 +906,11 @@ static uint32_t process_zoom_lever_key(zvp_input_state_t *st,
         *io_is_down = false;
         return ZVP_ACT_CONSUME_SYS;
     }
+    /* 回放界面始终保留原厂照片放大与缩略图索引功能，包括 T 在拍摄态被禁用时。 */
+    if (st->playback_active) {
+        *io_is_down = false;
+        return ZVP_ACT_NONE;
+    }
     if (!zoom_func_is_enabled(func) || func == ZVP_ZOOM_FUNC_STOCK ||
         func == ZVP_ZOOM_FUNC_MODE_DIAL) {
         *io_is_down = false;
@@ -914,11 +919,6 @@ static uint32_t process_zoom_lever_key(zvp_input_state_t *st,
     if (func == ZVP_ZOOM_FUNC_DISABLE) {
         *io_is_down = false;
         return ZVP_ACT_CONSUME_SYS;
-    }
-    /* 回放界面中非禁用模式保留原厂照片放大与缩略图索引功能 */
-    if (st->playback_active) {
-        *io_is_down = false;
-        return ZVP_ACT_NONE;
     }
     if (is_aux) {
         return ZVP_ACT_CONSUME_SYS;

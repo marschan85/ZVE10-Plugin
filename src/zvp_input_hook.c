@@ -906,8 +906,9 @@ static uint32_t process_zoom_lever_key(zvp_input_state_t *st,
         *io_is_down = false;
         return ZVP_ACT_CONSUME_SYS;
     }
-    /* 回放界面始终保留原厂照片放大与缩略图索引功能，包括 T 在拍摄态被禁用时。 */
-    if (st->playback_active) {
+    /* A lever disabled in shooting mode must still pass through during
+     * playback, so native W/T photo zoom remains available. */
+    if (st->playback_active && func == ZVP_ZOOM_FUNC_DISABLE) {
         *io_is_down = false;
         return ZVP_ACT_NONE;
     }

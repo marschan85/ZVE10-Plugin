@@ -3430,6 +3430,35 @@ static bool is_playback_open_fast(void)
 #endif
 }
 
+#if ZVP_FEAT_ZOOM_LEVER
+/* FW 2.02 can deliver a W/T packet directly to createEvent(), bypassing the
+ * InfraInput callbacks handled by dispatch_key_entry_impl().  Substitute the
+ * configured native virtual-slot key before Sony constructs the event object
+ * so that direct delivery has the same target as the callback path. */
+static bool remap_direct_zoom_event(uint32_t event, uint32_t *out_event)
+{
+    if (!out_event || is_playback_open_fast()) {
+        return false;
+    }
+    uint32_t base = event & 0xFFFFFFF0u;
+    bool is_w = base == ZVP_KEY_ZOOM_W;
+    bool is_t = base == ZVP_KEY_ZOOM_T;
+    if (!is_w && !is_t) {
+        return false;
+    }
+    zvp_zoom_func_t func = is_w ? g_rt.input.zoom_w_func : g_rt.input.zoom_t_func;
+    if (func == ZVP_ZOOM_FUNC_STOCK || func == ZVP_ZOOM_FUNC_DISABLE) {
+        return false;
+    }
+    uint32_t target = zvp_zoom_func_target_keycode(&g_rt.input, is_w);
+    if (target == 0u) {
+        return false;
+    }
+    *out_event = target | (event & 0xFu);
+    return true;
+}
+#endif
+
 static uint8_t probe_native_ui_open_mask_fast(void)
 {
 #if defined(__arm__) && !defined(ZVP_HOST_TEST)
@@ -4247,6 +4276,17 @@ void *_ZN12InputService11createEventEmh(void *self, unsigned long ev_id, unsigne
         __atomic_store_n(&s_shoot_gate_other, (uint32_t)zvp_monotonic_ms(), __ATOMIC_RELEASE);
     }
 #endif
+#endif
+#if ZVP_FEAT_ZOOM_LEVER
+    if (g_rt.plugin_active) {
+        uint32_t remapped_event = 0u;
+        if (remap_direct_zoom_event(event, &remapped_event)) {
+            enqueue_keylog((zvp_keylog_sample_t){
+                .event = {.w0 = remapped_event, .w2 = 0x7B000000u | (uint32_t)flag},
+                .source = INPUT_CREATE, .consumed = true});
+            return real_fn ? real_fn(self, remapped_event, flag) : NULL;
+        }
+    }
 #endif
 #if ZVP_FEAT_ZOOM_LEVER
     if (g_rt.plugin_active && base == ZVP_KEY_ENTER && flag == 4u) {

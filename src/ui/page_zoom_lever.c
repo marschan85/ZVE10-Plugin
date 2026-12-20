@@ -352,7 +352,13 @@ static void select_pk_item(zvp_ui_t *ui, zvp_runtime_t *rt, uint32_t fidx)
              zoom_func_ui_label((zvp_zoom_func_t)fidx),
              (unsigned)rt->input.zoom_w_func,
              (unsigned)rt->input.zoom_t_func);
-    zvp_input_select_zoom_func(&rt->input, s_ctrl.pk_target == 0u, (zvp_zoom_func_t)fidx);
+    if (s_ctrl.pk_target == 0u) {
+        zvp_input_select_zoom_func(&rt->input, true, (zvp_zoom_func_t)fidx);
+    } else {
+        /* T remains inactive in v0.3; never persist a slot-B assignment. */
+        zvp_input_select_zoom_func(&rt->input, false, ZVP_ZOOM_FUNC_DISABLE);
+        zvp_logf("[zoom_ui] T assignment ignored in v0.3; kept disabled");
+    }
     int sync_rc = zvp_runtime_sync_zoom_backup();
     zvp_runtime_save_prefs();
     zvp_logf("[zoom_ui] picker_saved target=%u selected=%u after=%u/%u sync_rc=%d",

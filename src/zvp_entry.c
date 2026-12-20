@@ -1445,7 +1445,14 @@ static void load_prefs_and_apply(void)
             g_rt.input.dial_reverse = (cfg.zoom_reserved[1] & 1u) != 0;
             g_rt.input.dial_center_enabled = (cfg.zoom_reserved[1] & 2u) != 0;
         }
-        zvp_input_set_zoom_map(&g_rt.input, wf, tf);
+        /* v0.3 policy: keep W configurable, but do not use Sony's
+         * Focus-Hold-backed slot B for T custom-function dispatch. */
+        (void)tf;
+        zvp_input_set_zoom_map(&g_rt.input, wf, ZVP_ZOOM_FUNC_DISABLE);
+        if (tf != ZVP_ZOOM_FUNC_DISABLE) {
+            zvp_logf("[zoom] T assignment disabled for v0.3 (stored=%u)",
+                     (unsigned)tf);
+        }
     }
 #endif
 #if ZVP_FEAT_HIRES
@@ -4353,12 +4360,15 @@ void *_ZN12InputService11createEventEmh(void *self, unsigned long ev_id, unsigne
         if ((ev32_s & 0xFFFFFFF0u) == 0x15010030u && (ev32_s == 0x15010030u || (ev32_s & 0xFu) == 2u)) {
             trigger_shutter_sound_if_enabled(zvp_monotonic_ms());
         }
-        /* 防御性拦截：若禁用 W/T 或开启重映射且不在回放模式，阻止旁路变焦事件漏进 createEvent */
+        /* 防御性拦截：仅在拍摄态阻止禁用的 W/T 旁路事件；回放态保留原厂变焦。 */
         uint32_t base_s = ev32_s & 0xFFFFFFF0u;
-        if (base_s == ZVP_KEY_ZOOM_W && g_rt.input.zoom_w_func == ZVP_ZOOM_FUNC_DISABLE) {
+        bool playback_s = is_playback_open_fast();
+        if (!playback_s && base_s == ZVP_KEY_ZOOM_W &&
+            g_rt.input.zoom_w_func == ZVP_ZOOM_FUNC_DISABLE) {
             return NULL;
         }
-        if (base_s == ZVP_KEY_ZOOM_T && g_rt.input.zoom_t_func == ZVP_ZOOM_FUNC_DISABLE) {
+        if (!playback_s && base_s == ZVP_KEY_ZOOM_T &&
+            g_rt.input.zoom_t_func == ZVP_ZOOM_FUNC_DISABLE) {
             return NULL;
         }
         if (mode_dial_lever_blocks(base_s, g_rt.input.zoom_w_func, g_rt.input.zoom_t_func)) {

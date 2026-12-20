@@ -3665,7 +3665,7 @@ static void test_zoom_lever_remap(void)
     zvp_input_state_t st;
     zvp_input_init(&st, 0u);
     assert(st.zoom_w_func == ZVP_ZOOM_FUNC_STOCK);
-    assert(st.zoom_t_func == ZVP_ZOOM_FUNC_STOCK);
+    assert(st.zoom_t_func == ZVP_ZOOM_FUNC_DISABLE);
     assert(zvp_input_is_zoom_keycode(ZVP_KEY_ZOOM_W));
     assert(zvp_input_is_zoom_keycode(ZVP_KEY_ZOOM_W_AUX));
     assert(zvp_input_is_zoom_keycode(ZVP_KEY_ZOOM_T));

@@ -979,7 +979,7 @@ static bool mod_input_needs_fast_tick(const zvp_runtime_t *rt, uint64_t now_ms)
 static int mod_input_reset_factory(zvp_runtime_t *rt)
 {
     zvp_input_set_c1_mode(&rt->input, ZVP_C1_MODE_SHORT_EXCLUSIVE);
-    zvp_input_set_zoom_map(&rt->input, ZVP_ZOOM_FUNC_STOCK, ZVP_ZOOM_FUNC_STOCK);
+    zvp_input_set_zoom_map(&rt->input, ZVP_ZOOM_FUNC_STOCK, ZVP_ZOOM_FUNC_DISABLE);
     zvp_input_set_safety_hotkey(&rt->input, 0u);
     int zoom_rc = zvp_runtime_sync_zoom_backup();
     zvp_input_set_auto_flip(&rt->input, true);

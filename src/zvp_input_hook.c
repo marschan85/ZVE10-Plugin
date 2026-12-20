@@ -28,7 +28,9 @@ void zvp_input_init(zvp_input_state_t *st, uint32_t c1_keycode)
     st->hw_flipped = false;
     st->c1_keycode = (c1_keycode != 0) ? c1_keycode : ZVP_KEY_C1_DEFAULT;
     st->zoom_w_func = ZVP_ZOOM_FUNC_STOCK;
-    st->zoom_t_func = ZVP_ZOOM_FUNC_STOCK;
+    /* T is intentionally inactive in v0.3: Sony's second virtual slot is
+     * Focus Hold-specific and cannot safely dispatch arbitrary functions. */
+    st->zoom_t_func = ZVP_ZOOM_FUNC_DISABLE;
     st->playback_active = false;
     st->zoom_w_is_down = false;
     st->zoom_t_is_down = false;

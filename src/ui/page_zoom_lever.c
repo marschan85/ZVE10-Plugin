@@ -118,6 +118,11 @@ static void ctrl_enter_picker(zvp_ui_t *ui, uint8_t target)
         cur_f = (target == 0u) ? rt->input.zoom_w_func : rt->input.zoom_t_func;
     }
     uint32_t fidx = zoom_func_visible(cur_f) ? (uint32_t)cur_f : 0u;
+    zvp_logf("[zoom_ui] picker_enter target=%u current_w=%u current_t=%u focus=%u",
+             (unsigned)target,
+             rt ? (unsigned)rt->input.zoom_w_func : 0u,
+             rt ? (unsigned)rt->input.zoom_t_func : 0u,
+             (unsigned)fidx);
     if (s_ctrl.pk_btns[fidx]) {
         zvp_ui_set_focus_obj(ui, s_ctrl.pk_btns[fidx]);
     } else if (s_ctrl.btn_pk_back) {
@@ -248,6 +253,8 @@ static void trigger_row_kind(zvp_ui_t *ui, zvp_runtime_t *rt, zvp_ctrl_row_kind_
 {
     (void)ui;
     if (!rt) return;
+    zvp_logf("[zoom_ui] row_trigger kind=%u src=%s",
+             (unsigned)kind, src ? src : "?");
     switch (kind) {
 #if ZVP_FEAT_ZOOM_LEVER
     case ZVP_CTRL_ROW_ZOOM_W:
@@ -284,6 +291,8 @@ static void on_ctrl_row_clicked(lv_event_t *e)
     int idx = (int)(uintptr_t)lv_event_get_user_data(e);
     zvp_runtime_t *rt = zvp_runtime_get();
     if (!rt || idx < 0 || idx >= s_ctrl.row_cnt) return;
+    zvp_logf("[zoom_ui] row_click idx=%d kind=%u",
+             idx, (unsigned)s_ctrl.row_kinds[idx]);
     zvp_ui_set_focus_obj(&rt->ui, s_ctrl.row_btns[idx]);
     trigger_row_kind(&rt->ui, rt, s_ctrl.row_kinds[idx], "touch");
 }
@@ -331,11 +340,27 @@ static void on_pk_back_clicked(lv_event_t *e)
 
 static void select_pk_item(zvp_ui_t *ui, zvp_runtime_t *rt, uint32_t fidx)
 {
-    if (!rt || fidx >= ZVP_ZOOM_FUNC_COUNT) return;
+    if (!rt || fidx >= ZVP_ZOOM_FUNC_COUNT) {
+        zvp_logf("[zoom_ui] picker_select invalid target=%u fidx=%u rt=%d",
+                 (unsigned)s_ctrl.pk_target, (unsigned)fidx, rt ? 1 : 0);
+        return;
+    }
     /* 允许 W / T 两端独立选择任意功能（含仅单端绑定虚拟模式拨盘） */
+    zvp_logf("[zoom_ui] picker_select target=%u fidx=%u label=%s before=%u/%u",
+             (unsigned)s_ctrl.pk_target,
+             (unsigned)fidx,
+             zoom_func_ui_label((zvp_zoom_func_t)fidx),
+             (unsigned)rt->input.zoom_w_func,
+             (unsigned)rt->input.zoom_t_func);
     zvp_input_select_zoom_func(&rt->input, s_ctrl.pk_target == 0u, (zvp_zoom_func_t)fidx);
-    (void)zvp_runtime_sync_zoom_backup();
+    int sync_rc = zvp_runtime_sync_zoom_backup();
     zvp_runtime_save_prefs();
+    zvp_logf("[zoom_ui] picker_saved target=%u selected=%u after=%u/%u sync_rc=%d",
+             (unsigned)s_ctrl.pk_target,
+             (unsigned)fidx,
+             (unsigned)rt->input.zoom_w_func,
+             (unsigned)rt->input.zoom_t_func,
+             sync_rc);
     zvp_logf("ui zoom_remap -> w=%d t=%d", (int)rt->input.zoom_w_func, (int)rt->input.zoom_t_func);
     ctrl_exit_picker(ui);
 }
@@ -344,6 +369,8 @@ static void on_pk_item_clicked(lv_event_t *e)
 {
     uint32_t fidx = (uint32_t)(uintptr_t)lv_event_get_user_data(e);
     zvp_runtime_t *rt = zvp_runtime_get();
+    zvp_logf("[zoom_ui] picker_click target=%u fidx=%u rt=%d",
+             (unsigned)s_ctrl.pk_target, (unsigned)fidx, rt ? 1 : 0);
     if (rt) select_pk_item(&rt->ui, rt, fidx);
 }
 #endif /* ZVP_FEAT_ZOOM_LEVER */

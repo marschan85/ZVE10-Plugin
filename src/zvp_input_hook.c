@@ -411,7 +411,7 @@ bool zvp_shoot_gate_ready(uint32_t sample, uint32_t now, uint32_t last_other)
 {
     unsigned context = sample & 7u;
     return context >= ZVP_SHOOT_CONTEXT_STILL && context <= ZVP_SHOOT_CONTEXT_SQ &&
-           (uint32_t)(now - (sample & ~7u)) <= 200u &&
+           (uint32_t)(now - (sample & ~7u)) <= 250u &&
            (uint32_t)(now - last_other) >= 400u;
 }
 

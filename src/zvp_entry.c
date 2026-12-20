@@ -2405,11 +2405,14 @@ static void shoot_diag_event(uint32_t event, uint32_t value, uint8_t source, uin
 static void shoot_diag_step(uint64_t now)
 {
     static uint64_t last_poll;
-    static unsigned context_logs, event_logs, last_dropped;
+    static unsigned context_logs, event_logs, edge_logs, detail_logs, last_dropped;
     static zvp_shoot_observation_t last_obs;
     static bool last_valid;
     if (zvp_runtime_is_power_quiescing()) return;
-    if (!last_poll || now - last_poll >= 120u) {
+    /* Real 2.02 logs showed 201/206 ms old snapshots at press onset.
+     * Poll more frequently on the same UI thread; keep the two matching
+     * reads, bounded snapshot age and 400 ms other-input veto. */
+    if (!last_poll || now - last_poll >= 60u) {
         last_poll = now;
         zvp_shoot_observation_t obs;
         zvp_bridge_observe_shoot_context(&obs);
@@ -2452,8 +2455,20 @@ static void shoot_diag_step(uint64_t now)
         }
         __sync_lock_release(&s_shoot_diag.lock);
     }
-    for (unsigned i = 0; i < count && event_logs < 512u; ++i) {
+    for (unsigned i = 0; i < count; ++i) {
         const shoot_diag_event_t *e = &local[i];
+        unsigned edge = e->event & 15u;
+        bool direct_edge = e->source == INPUT_CREATE && e->value == 4u &&
+                           (edge == 1u || edge == 2u || edge == 5u || edge == 6u);
+        /* Reserve an independent press/release budget so holding the lever
+         * cannot exhaust all the useful logs before later playback tests. */
+        if (direct_edge) {
+            if (edge_logs >= 256u) continue;
+            ++edge_logs;
+        } else {
+            if (detail_logs >= 512u) continue;
+            ++detail_logs;
+        }
         uint32_t age = e->ms - e->sample_ms;
         unsigned context = e->sampled && age <= 250u ? e->context : ZVP_SHOOT_CONTEXT_UNKNOWN;
         zvp_logf("[shootdiag] event #%u ms=%u src=%u id=%08x value=%08x context=%u age_ms=%u blocked=%u",

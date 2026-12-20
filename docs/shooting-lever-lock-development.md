@@ -123,3 +123,22 @@ invalid states, independent directions and wraparound; ARM build and
 real hardware interception effectiveness are not yet confirmed. Do not
 deploy before CI/ABI checks and supervised replacement/rollback review.
 Keep the old diagnostic binary and recovery backups. No new UI strings.
+
+## Phase 3C — timing refinement after initial hardware test
+
+The active candidate was successfully mapped on firmware 2.02, and the user
+reported that most warnings disappeared. In a capped log, 136 of 144 direct
+still-context events were intercepted; all 90 direct playback-context events
+passed. Two missed initial presses occurred with observed state ages of 206
+and 201 ms, then caution flags appeared. This is consistent with the original
+200 ms expiry rather than a new long-hold event type.
+
+The UI-thread polling interval is reduced from 120 to 60 ms and the bounded
+packed-snapshot age limit increased from 200 to 250 ms. The two matching reads,
+400 ms panel/touch transition holdoff, positive playback/menu fast vetoes,
+and gesture ownership rules remain unchanged. No expired/unknown context is
+promoted to shooting. These are a conservative timing adjustment, not a proof
+of complete hardware reliability. Logs reserve 256 direct press/release
+records separately from 512 raw/other records so repeat traffic cannot exhaust
+the edge budget. Host regression tests reproduce both observed timestamp ages
+and verify stale, playback and transition vetoes. Rebuild and verify on camera.

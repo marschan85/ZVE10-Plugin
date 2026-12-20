@@ -87,12 +87,31 @@ static void test_native_gate(void)
     for (unsigned context = 0; context <= 5; context++) {
         uint32_t sample = zvp_shoot_gate_sample((zvp_shoot_context_t)context, 1000);
         assert(zvp_shoot_gate_ready(sample, 1000, 0) == (context >= 1 && context <= 3));
-        assert(!zvp_shoot_gate_ready(sample, 1201, 0)); /* stale */
+        assert(zvp_shoot_gate_ready(sample, 1250, 0) == (context >= 1 && context <= 3));
+        assert(!zvp_shoot_gate_ready(sample, 1251, 0)); /* stale */
+        assert(!zvp_shoot_gate_ready(sample, 1206, 1000)); /* recent input veto */
         assert(!zvp_shoot_gate_ready(sample, 1005, 1000)); /* transition */
     }
     assert(zvp_shoot_gate_ready(zvp_shoot_gate_sample(ZVP_SHOOT_CONTEXT_STILL,
                                                      UINT32_MAX - 15u), 8, UINT32_MAX - 500u));
     assert(!zvp_shoot_gate_ready(0, 1000, 0));
+    /* Reproduce both observed missed-press ages, including timestamp packing. */
+    const uint32_t times[][2] = {{78972u, 79178u}, {92914u, 93115u}};
+    for (unsigned i = 0; i < 2; ++i) {
+        uint32_t now = times[i][1];
+        uint32_t sample = zvp_shoot_gate_sample(ZVP_SHOOT_CONTEXT_STILL, times[i][0]);
+        bool ready = zvp_shoot_gate_ready(sample, now, now - 500u);
+        assert(ready);
+        assert(zvp_shoot_gate_route(&gate, ZVP_KEY_ZOOM_W | 2u, 4, ready));
+        assert(zvp_shoot_gate_route(&gate, ZVP_KEY_ZOOM_W | 6u, 4, ready));
+        assert(zvp_shoot_gate_route(&gate, ZVP_KEY_ZOOM_W | 4u, 4, false));
+        assert(zvp_shoot_gate_route(&gate, ZVP_KEY_ZOOM_W | 8u, 4, false));
+        assert(zvp_shoot_gate_route(&gate, ZVP_KEY_ZOOM_W | 1u, 4, false));
+        assert(zvp_shoot_gate_route(&gate, ZVP_KEY_ZOOM_W | 5u, 4, false));
+        assert(!zvp_shoot_gate_ready(sample, now, now - 399u));
+        assert(!zvp_shoot_gate_ready(zvp_shoot_gate_sample(ZVP_SHOOT_CONTEXT_PLAYBACK,
+                                                         times[i][0]), now, now - 500u));
+    }
 }
 
 int main(void) {

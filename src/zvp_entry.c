@@ -889,6 +889,25 @@ int zvp_runtime_sync_zoom_backup(void)
                  (unsigned)plan.vslot_used, (unsigned)g_rt.zoom_bk.written_mask,
                  g_rt.zoom_bk.orig[0], g_rt.zoom_bk.orig[1],
                  g_rt.zoom_bk.orig[2], g_rt.zoom_bk.orig[3], err);
+#if defined(ZVP_SHOOT_LOCK_DIAGNOSTICS) && ZVP_SHOOT_LOCK_DIAGNOSTICS
+        /* Read back only slots already in use, on the existing settings/UI
+         * path. Successful Backup_write alone does not prove acceptance. */
+        static const uint32_t ids[ZVP_ZOOM_VSLOT_COUNT][2] = {
+            {ZVP_BKID_KEY_C4_STILL, ZVP_BKID_KEY_C4_MOVIE},
+            {ZVP_BKID_KEY_VSLOT_B_STILL, ZVP_BKID_KEY_VSLOT_B_MOVIE}
+        };
+        if (wops.backup_read) {
+            for (unsigned i = 0; i < ZVP_ZOOM_VSLOT_COUNT; ++i) {
+                if (!(plan.vslot_used & (1u << i))) continue;
+                uint32_t still = 0, movie = 0;
+                int sr = wops.backup_read(ids[i][0], &still);
+                int mr = wops.backup_read(ids[i][1], &movie);
+                zvp_logf("[remapdiag] slot=%u expected=%02x/%02x actual=%02x/%02x read_rc=%d/%d",
+                         i, (unsigned)plan.vslot_still_fid[i], (unsigned)plan.vslot_movie_fid[i],
+                         (unsigned)(still & 0xffu), (unsigned)(movie & 0xffu), sr, mr);
+            }
+        }
+#endif
     }
     return err;
 #else
@@ -2356,7 +2375,7 @@ static void process_sound_resume_if_needed(uint64_t now)
 #endif
 }
 
-enum { INPUT_SLIDE = 1, INPUT_SERVANT, INPUT_CALLBACK, INPUT_CREATE };
+enum { INPUT_SLIDE = 1, INPUT_SERVANT, INPUT_CALLBACK, INPUT_CREATE, INPUT_REMAP, INPUT_REMAP_CREATE, INPUT_REMAP_RESULT };
 
 #if defined(ZVP_SHOOT_LOCK_DIAGNOSTICS) && ZVP_SHOOT_LOCK_DIAGNOSTICS
 /* Shadow observation only. No calls into Sony getters from the input
@@ -2405,7 +2424,7 @@ static void shoot_diag_event(uint32_t event, uint32_t value, uint8_t source, uin
 static void shoot_diag_step(uint64_t now)
 {
     static uint64_t last_poll;
-    static unsigned context_logs, event_logs, edge_logs, detail_logs, last_dropped;
+    static unsigned context_logs, event_logs, edge_logs, detail_logs, remap_logs, last_dropped;
     static zvp_shoot_observation_t last_obs;
     static bool last_valid;
     if (zvp_runtime_is_power_quiescing()) return;
@@ -2457,6 +2476,12 @@ static void shoot_diag_step(uint64_t now)
     }
     for (unsigned i = 0; i < count; ++i) {
         const shoot_diag_event_t *e = &local[i];
+        if (e->source >= INPUT_REMAP) {
+            if (remap_logs++ < 256u)
+                zvp_logf("[remapdiag] ms=%u stage=%u id=%08x value=%08x", e->ms,
+                         (unsigned)e->source, e->event, e->value);
+            continue;
+        }
         unsigned edge = e->event & 15u;
         bool direct_edge = e->source == INPUT_CREATE && e->value == 4u &&
                            (edge == 1u || edge == 2u || edge == 5u || edge == 6u);
@@ -3709,6 +3734,11 @@ static int dispatch_key_entry_impl(const char *cb_tag, bool is_snd, void *fn_ptr
         if (has_remap) {
             zvp_infra_input_event_t remapped_ev = *ev;
             remapped_ev.w0 = remap_kc;
+#if defined(ZVP_SHOOT_LOCK_DIAGNOSTICS) && ZVP_SHOOT_LOCK_DIAGNOSTICS
+            if (remap_kc == ZVP_KEY_CUSTOM4 || remap_kc == ZVP_KEY_VSLOT_B)
+                shoot_diag_event(remap_kc, (uint32_t)ev->w2, INPUT_REMAP,
+                                 (uint32_t)zvp_monotonic_ms(), false);
+#endif
             enqueue_keylog((zvp_keylog_sample_t){
                 .event = {.w0 = remap_kc, .w2 = 0x7A000000u | (ev->w2 ? 1u : 0u)}});
             int ret = 0;
@@ -4185,6 +4215,14 @@ void *_ZN12InputService11createEventEmh(void *self, unsigned long ev_id, unsigne
     uint32_t event = (uint32_t)ev_id;
     uint32_t base = event & 0xfffffff0u;
 #if defined(ZVP_SHOOT_LOCK_DIAGNOSTICS) && ZVP_SHOOT_LOCK_DIAGNOSTICS
+    /* Observe C4/Focus Hold and the two requested native functional actions.
+     * This is trace-only; no new hook, injection or event rewrite. */
+    bool remap_trace = g_rt.plugin_active &&
+        (base == ZVP_KEY_CUSTOM4 || base == ZVP_KEY_VSLOT_B ||
+         base == 0x150a00c0u || base == 0x150a00f0u);
+    if (remap_trace)
+        shoot_diag_event(event, (uint32_t)flag, INPUT_REMAP_CREATE,
+                         (uint32_t)zvp_monotonic_ms(), false);
     if (g_rt.plugin_active && (base == ZVP_KEY_ZOOM_W || base == ZVP_KEY_ZOOM_T)) {
         uint32_t now_ms = (uint32_t)zvp_monotonic_ms();
         bool blocked = false;
@@ -4324,7 +4362,13 @@ void *_ZN12InputService11createEventEmh(void *self, unsigned long ev_id, unsigne
             return NULL;
         }
     }
-    return real_fn ? real_fn(self, ev_id, flag) : NULL;
+    void *result = real_fn ? real_fn(self, ev_id, flag) : NULL;
+#if defined(ZVP_SHOOT_LOCK_DIAGNOSTICS) && ZVP_SHOOT_LOCK_DIAGNOSTICS
+    if (remap_trace)
+        shoot_diag_event(event, result != NULL ? 1u : 0u, INPUT_REMAP_RESULT,
+                         (uint32_t)zvp_monotonic_ms(), false);
+#endif
+    return result;
 }
 
 void _ZN12InputService13setFlipStatusEbb(void *self, bool flip, bool b2)

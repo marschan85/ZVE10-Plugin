@@ -1642,7 +1642,7 @@ int zvp_color_cal_set_adaptive(zvp_color_cal_ctx_t *ctx, bool set_hw, bool persi
         int hw_rc = ctx->ops.set_adaptive_bright();
         if (hw_rc < 0) {
             snprintf(ctx->last_msg, sizeof(ctx->last_msg),
-                     ZVP_TR("切换自适应亮度失败 (%d)", "Set adaptive bright failed (%d)", "Lỗi đặt sáng tự động (%d)", "自動明るさ切替失敗 (%d)", "เปลี่ยนความสว่างอัตโนมัติพลาด (%d)"), hw_rc);
+                     ZVP_TR("切换自适应亮度失败", "Set adaptive brightness failed", "Lỗi đặt sáng tự động", "自動明るさ切替失敗", "เปลี่ยนความสว่างอัตโนมัติพลาด"));
             return hw_rc;
         }
     }

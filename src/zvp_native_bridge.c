@@ -713,6 +713,17 @@ static void cal_probe_native_nodes(void)
     uint32_t shoot_word = cal_probe_root_word(fn_shoot);
     uint32_t movie_word = cal_probe_root_word(fn_movie);
     uint32_t playback_word = cal_probe_root_word(fn_playback);
+    uintptr_t caution_base = zvp_hal_find_module_base("CautionConfig.so");
+    uintptr_t caution_end = caution_base + 0x01800000u;
+    bool auto_vt_ok = caution_base != 0u &&
+                      (uintptr_t)auto_word >= caution_base &&
+                      (uintptr_t)auto_word < caution_end;
+    bool lcd_vt_ok = caution_base != 0u &&
+                     (uintptr_t)lcd_word >= caution_base &&
+                     (uintptr_t)lcd_word < caution_end;
+    bool fn_vt_ok = caution_base != 0u &&
+                    (uintptr_t)fn_word >= caution_base &&
+                    (uintptr_t)fn_word < caution_end;
 
     zvp_logf("[cal_node] viewUnified2 vb=0x%08x auto=%p lcd=%p fn=%p shoot=%p movie=%p pb=%p",
              (unsigned)vb, auto_backlight, lcd_brightness, fn_root,
@@ -722,6 +733,9 @@ static void cal_probe_native_nodes(void)
     zvp_logf("[cal_node] root_word auto=0x%08x lcd=0x%08x fn=0x%08x shoot=0x%08x movie=0x%08x pb=0x%08x",
              (unsigned)auto_word, (unsigned)lcd_word, (unsigned)fn_word,
              (unsigned)shoot_word, (unsigned)movie_word, (unsigned)playback_word);
+    zvp_logf("[cal_node] caution_base=0x%08x vtable_range auto=%d lcd=%d fn=%d",
+             (unsigned)caution_base, auto_vt_ok ? 1 : 0, lcd_vt_ok ? 1 : 0,
+             fn_vt_ok ? 1 : 0);
 }
 
 static int cal_get_bright_level(uint8_t *out_level)

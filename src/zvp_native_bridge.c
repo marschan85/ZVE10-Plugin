@@ -738,6 +738,41 @@ static void cal_probe_node_shape(const char *name, void *sym, uint32_t vptr,
              name, count, rc_count, selected, (unsigned)vptr);
 }
 
+static void cal_probe_node_children(const char *name, void *sym, uint32_t vptr,
+                                    uintptr_t caution_base)
+{
+    if (!name || !sym || !caution_base ||
+        (uintptr_t)vptr < caution_base ||
+        (uintptr_t)vptr >= caution_base + 0x01800000u) {
+        return;
+    }
+
+    uint32_t get_sub_addr = 0u;
+    if (zvp_hal_read_mem((uintptr_t)vptr + 0x24u,
+                         &get_sub_addr, sizeof(get_sub_addr)) != 0 ||
+        get_sub_addr < 0x00010000u) {
+        zvp_logf("[cal_node] %s child getter unavailable vptr=0x%08x",
+                 name, (unsigned)vptr);
+        return;
+    }
+
+    /* ABI anchored to CautionConfig.so: getSubItemBySRNum(int, Node**) is
+     * vtable +0x24. Ignore the return register; only inspect output children. */
+    typedef int (*get_sub_t)(uint32_t, int, uint32_t *);
+    for (int srnum = 1; srnum <= 2; ++srnum) {
+        uint32_t child = 0u;
+        (void)((get_sub_t)(uintptr_t)get_sub_addr)(
+            (uint32_t)(uintptr_t)sym, srnum, &child);
+        uint32_t child_vptr = cal_probe_root_word((void *)(uintptr_t)child);
+        bool child_ok = child >= 0x00010000u &&
+                        child_vptr >= caution_base &&
+                        (uintptr_t)child_vptr < caution_base + 0x01800000u;
+        zvp_logf("[cal_node] %s child[%d]=0x%08x vptr=0x%08x valid=%d",
+                 name, srnum, (unsigned)child, (unsigned)child_vptr,
+                 child_ok ? 1 : 0);
+    }
+}
+
 static void cal_probe_native_nodes(void)
 {
     if (s_cal_nodes_probed) {
@@ -798,6 +833,9 @@ static void cal_probe_native_nodes(void)
     cal_probe_node_shape("auto", auto_backlight, auto_word, caution_base);
     cal_probe_node_shape("lcd", lcd_brightness, lcd_word, caution_base);
     cal_probe_node_shape("fn", fn_root, fn_word, caution_base);
+    cal_probe_node_children("auto", auto_backlight, auto_word, caution_base);
+    cal_probe_node_children("lcd", lcd_brightness, lcd_word, caution_base);
+    cal_probe_node_children("fn", fn_root, fn_word, caution_base);
 }
 
 static int cal_get_bright_level(uint8_t *out_level)

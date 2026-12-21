@@ -908,7 +908,8 @@ static uint32_t process_zoom_lever_key(zvp_input_state_t *st,
     }
     /* A lever disabled in shooting mode must still pass through during
      * playback, so native W/T photo zoom remains available. */
-    if (st->playback_active && func == ZVP_ZOOM_FUNC_DISABLE) {
+    if (st->playback_active && func == ZVP_ZOOM_FUNC_DISABLE &&
+        remap_act == ZVP_ACT_ZOOM_T_REMAP) {
         *io_is_down = false;
         return ZVP_ACT_NONE;
     }

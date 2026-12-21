@@ -921,6 +921,12 @@ static uint32_t process_zoom_lever_key(zvp_input_state_t *st,
         *io_is_down = false;
         return ZVP_ACT_CONSUME_SYS;
     }
+    /* Playback always keeps native W/T photo zoom; custom shooting mappings
+     * must not intercept those events. */
+    if (st->playback_active) {
+        *io_is_down = false;
+        return ZVP_ACT_NONE;
+    }
     if (is_aux) {
         return ZVP_ACT_CONSUME_SYS;
     }

@@ -1073,7 +1073,11 @@ static void set_bright_state(zvp_color_cal_ctx_t *ctx, uint8_t level)
     if (!ctx) {
         return;
     }
-    if (level == ZVP_CAL_BRIGHT_SUNNY) {
+    if (level == ZVP_CAL_BRIGHT_OPTION_ADAPTIVE) {
+        ctx->bright_mode = ZVP_CAL_BRIGHT_MODE_ADAPTIVE;
+        ctx->active_bright = (ctx->manual_bright < ZVP_CAL_BRIGHT_SUNNY)
+                               ? ctx->manual_bright : (uint8_t)ZVP_CAL_BRIGHT_0;
+    } else if (level == ZVP_CAL_BRIGHT_SUNNY) {
         ctx->bright_mode = ZVP_CAL_BRIGHT_MODE_SUNNY;
         ctx->active_bright = ZVP_CAL_BRIGHT_SUNNY;
     } else {
@@ -1090,7 +1094,7 @@ static bool poll_hw_bright(const zvp_color_cal_ctx_t *ctx, uint8_t *out_lvl)
         return false;
     }
     uint8_t lv = ZVP_CAL_BRIGHT_0;
-    if (ctx->ops.get_bright_level(&lv) == 0 && lv < ZVP_CAL_BRIGHT_COUNT) {
+    if (ctx->ops.get_bright_level(&lv) == 0 && lv < ZVP_CAL_BRIGHT_OPTION_COUNT) {
         *out_lvl = lv;
         return true;
     }
@@ -1275,12 +1279,17 @@ static bool load_cfg_buffer(zvp_color_cal_ctx_t *ctx, const uint8_t *raw, size_t
         if (cfg->bright_flags & ZVP_CAL_CFG_BRF_VALID) {
             uint8_t m = cfg->bright_flags & ZVP_CAL_CFG_BRF_MANUAL_MASK;
             ctx->manual_bright = (m < ZVP_CAL_BRIGHT_SUNNY) ? m : (uint8_t)ZVP_CAL_BRIGHT_0;
-            ctx->bright_mode = (cfg->bright_flags & ZVP_CAL_CFG_BRF_SUNNY)
-                                   ? (uint8_t)ZVP_CAL_BRIGHT_MODE_SUNNY
-                                   : (uint8_t)ZVP_CAL_BRIGHT_MODE_MANUAL;
-            ctx->active_bright = (ctx->bright_mode == ZVP_CAL_BRIGHT_MODE_SUNNY)
-                                     ? (uint8_t)ZVP_CAL_BRIGHT_SUNNY
-                                     : ctx->manual_bright;
+            if (cfg->bright_flags & ZVP_CAL_CFG_BRF_ADAPTIVE) {
+                ctx->bright_mode = ZVP_CAL_BRIGHT_MODE_ADAPTIVE;
+                ctx->active_bright = ctx->manual_bright;
+            } else {
+                ctx->bright_mode = (cfg->bright_flags & ZVP_CAL_CFG_BRF_SUNNY)
+                                       ? (uint8_t)ZVP_CAL_BRIGHT_MODE_SUNNY
+                                       : (uint8_t)ZVP_CAL_BRIGHT_MODE_MANUAL;
+                ctx->active_bright = (ctx->bright_mode == ZVP_CAL_BRIGHT_MODE_SUNNY)
+                                         ? (uint8_t)ZVP_CAL_BRIGHT_SUNNY
+                                         : ctx->manual_bright;
+            }
         } else {
             /* 兼容未写入 bright_flags 的旧版 v2 cal.cfg */
             uint8_t legacy_lv = (cfg->active_bright < ZVP_CAL_BRIGHT_COUNT)
@@ -1377,10 +1386,19 @@ int zvp_color_cal_boot_activate(zvp_color_cal_ctx_t *ctx)
 
     ctx->compare_original = false;
     /* 以索尼硬件/NVRAM 为单一真源：开机若硬件可读取则对齐，否则保留 cfg 值等待 tick 有界重试，绝不反写覆盖硬件 */
+    bool want_adaptive = (ctx->bright_mode == ZVP_CAL_BRIGHT_MODE_ADAPTIVE);
     uint8_t hw_lv = ZVP_CAL_BRIGHT_0;
     if (poll_hw_bright(ctx, &hw_lv)) {
-        set_bright_state(ctx, hw_lv);
+        if (!want_adaptive) {
+            set_bright_state(ctx, hw_lv);
+        }
         ctx->has_hw_bright = true;
+    }
+    if (want_adaptive) {
+        set_bright_state(ctx, ZVP_CAL_BRIGHT_OPTION_ADAPTIVE);
+    }
+    if (want_adaptive && ctx->ops.set_adaptive_bright) {
+        (void)ctx->ops.set_adaptive_bright();
     }
     sync_active_profile_to_ctx(ctx);
     ctx->cfg_dirty = migrated_v1;
@@ -1613,9 +1631,50 @@ int zvp_color_cal_step_bright(zvp_color_cal_ctx_t *ctx, int delta, bool persist_
     return zvp_color_cal_select_bright(ctx, (uint8_t)next, true, persist_cfg, now_ms);
 }
 
+int zvp_color_cal_set_adaptive(zvp_color_cal_ctx_t *ctx, bool set_hw, bool persist_cfg, uint64_t now_ms)
+{
+    if (!ctx) {
+        return -EINVAL;
+    }
+    cancel_boot_reapply(ctx);
+    save_ctx_to_active_profile(ctx);
+    if (set_hw && ctx->ops.set_adaptive_bright) {
+        int hw_rc = ctx->ops.set_adaptive_bright();
+        if (hw_rc < 0) {
+            snprintf(ctx->last_msg, sizeof(ctx->last_msg),
+                     ZVP_TR("切换自适应亮度失败 (%d)", "Set adaptive bright failed (%d)", "Lỗi đặt sáng tự động (%d)", "自動明るさ切替失敗 (%d)", "เปลี่ยนความสว่างอัตโนมัติพลาด (%d)"), hw_rc);
+            return hw_rc;
+        }
+    }
+    ctx->bright_mode = ZVP_CAL_BRIGHT_MODE_ADAPTIVE;
+    ctx->bright_probe_tries = 0u;
+    ctx->has_hw_bright = true;
+    sync_active_profile_to_ctx(ctx);
+    ctx->compare_original = false;
+    if (set_hw && ctx->ops.sync_hw_backup) {
+        ctx->hw_bright_sync_pending = true;
+        ctx->hw_bright_sync_target = ZVP_CAL_BRIGHT_OPTION_ADAPTIVE;
+        ctx->hw_bright_sync_tries = 0u;
+        ctx->hw_bright_sync_next_ms = (now_ms > 0u) ? (now_ms + 30u) : 0u;
+    } else {
+        ctx->hw_bright_sync_pending = false;
+    }
+    snprintf(ctx->last_msg, sizeof(ctx->last_msg),
+             ZVP_TR("亮度已切至自适应", "Brightness set to Adaptive", "Độ sáng tự động", "明るさを自動に設定", "ตั้งความสว่างอัตโนมัติ"));
+    if (persist_cfg) {
+        ctx->cfg_dirty = true;
+        ctx->cfg_dirty_ms = now_ms;
+        (void)zvp_color_cal_flush_cfg(ctx);
+    }
+    return 0;
+}
+
 bool zvp_color_cal_sync_external_bright(zvp_color_cal_ctx_t *ctx, uint64_t now_ms)
 {
     if (!ctx || ctx->hw_bright_sync_pending) {
+        return false;
+    }
+    if (ctx->bright_mode == ZVP_CAL_BRIGHT_MODE_ADAPTIVE) {
         return false;
     }
     uint8_t hw_lv = ZVP_CAL_BRIGHT_0;
@@ -1905,8 +1964,10 @@ int zvp_color_cal_flush_cfg(zvp_color_cal_ctx_t *ctx)
     cfg.monitor_lut = (ctx->monitor_lut < ZVP_CAL_MON_COUNT) ? ctx->monitor_lut : (uint8_t)ZVP_CAL_MON_OFF;
     uint8_t manual_m = (ctx->manual_bright < ZVP_CAL_BRIGHT_SUNNY) ? ctx->manual_bright : (uint8_t)ZVP_CAL_BRIGHT_0;
     bool is_sunny = (ctx->bright_mode == ZVP_CAL_BRIGHT_MODE_SUNNY || ctx->active_bright == ZVP_CAL_BRIGHT_SUNNY);
+    bool is_adaptive = (ctx->bright_mode == ZVP_CAL_BRIGHT_MODE_ADAPTIVE);
     cfg.bright_flags = (uint8_t)(ZVP_CAL_CFG_BRF_VALID |
                                  (is_sunny ? ZVP_CAL_CFG_BRF_SUNNY : 0u) |
+                                 (is_adaptive ? ZVP_CAL_CFG_BRF_ADAPTIVE : 0u) |
                                  (ctx->false_color ? ZVP_CAL_CFG_BRF_FALSE_COLOR : 0u) |
                                  (manual_m & ZVP_CAL_CFG_BRF_MANUAL_MASK));
     for (uint32_t b = 0u; b < ZVP_CAL_BRIGHT_COUNT; b++) {

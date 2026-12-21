@@ -88,10 +88,10 @@ typedef struct zvp_disp_ui_ctx {
     lv_obj_t *lbl_wb_cmp;
 
     lv_obj_t *drawer_bright;
-    lv_obj_t *bright_btns[ZVP_CAL_BRIGHT_COUNT];
-    lv_obj_t *bright_lbls[ZVP_CAL_BRIGHT_COUNT];
-    lv_obj_t *bright_inds[ZVP_CAL_BRIGHT_COUNT];
-    lv_obj_t *bright_dots[ZVP_CAL_BRIGHT_COUNT];
+    lv_obj_t *bright_btns[ZVP_CAL_BRIGHT_OPTION_COUNT];
+    lv_obj_t *bright_lbls[ZVP_CAL_BRIGHT_OPTION_COUNT];
+    lv_obj_t *bright_inds[ZVP_CAL_BRIGHT_OPTION_COUNT];
+    lv_obj_t *bright_dots[ZVP_CAL_BRIGHT_OPTION_COUNT];
 
     lv_obj_t *drawer_preset;
     lv_obj_t *preset_btns[ZVP_CAL_PRESET_COUNT];
@@ -492,8 +492,12 @@ static void on_wb_bright_item_clicked(lv_event_t *e)
 {
     uint8_t lv = (uint8_t)(uintptr_t)lv_event_get_user_data(e);
     zvp_runtime_t *rt = zvp_runtime_get();
-    if (!rt || lv >= ZVP_CAL_BRIGHT_COUNT) return;
-    (void)zvp_color_cal_select_bright(&rt->color_cal, lv, true, true, zvp_monotonic_ms());
+    if (!rt || lv >= ZVP_CAL_BRIGHT_OPTION_COUNT) return;
+    if (lv == ZVP_CAL_BRIGHT_OPTION_ADAPTIVE) {
+        (void)zvp_color_cal_set_adaptive(&rt->color_cal, true, true, zvp_monotonic_ms());
+    } else {
+        (void)zvp_color_cal_select_bright(&rt->color_cal, lv, true, true, zvp_monotonic_ms());
+    }
     s_disp.open_drawer = 0u;
     sync_cal_layers_visibility(rt);
     zvp_ui_set_focus_obj(&rt->ui, s_disp.btn_wb_bright);
@@ -988,10 +992,11 @@ static void display_build_layers(zvp_ui_t *ui, lv_obj_t *scr)
     lv_obj_set_style_radius(s_disp.drawer_bright, 0, 0);
     lv_obj_set_style_pad_all(s_disp.drawer_bright, 0, 0);
     lv_obj_clear_flag(s_disp.drawer_bright, LV_OBJ_FLAG_SCROLLABLE);
-    static const char *const k_br_labels[ZVP_CAL_BRIGHT_COUNT] = {
-        "-2", "-1", ZVP_TR("标准0", "Std 0", "Chuan 0", "標準 0", "ปกติ 0"), "+1", "+2", ZVP_TR("晴天", "Sunny", "Nang", "屋外晴天", "แดดจ้า")
+    static const char *const k_br_labels[ZVP_CAL_BRIGHT_OPTION_COUNT] = {
+        "-2", "-1", ZVP_TR("标准0", "Std 0", "Chuan 0", "標準 0", "ปกติ 0"), "+1", "+2", ZVP_TR("晴天", "Sunny", "Nang", "屋外晴天", "แดดจ้า"),
+        ZVP_TR("自适应", "Adaptive", "Tự động", "自動", "อัตโนมัติ")
     };
-    build_drawer_row(s_disp.drawer_bright, ZVP_CAL_BRIGHT_COUNT, k_br_labels,
+    build_drawer_row(s_disp.drawer_bright, ZVP_CAL_BRIGHT_OPTION_COUNT, k_br_labels,
                      on_wb_bright_item_clicked,
                      s_disp.bright_btns, s_disp.bright_lbls,
                      s_disp.bright_inds, s_disp.bright_dots);
@@ -1148,7 +1153,9 @@ static void display_refresh(zvp_ui_t *ui, const zvp_runtime_t *rt)
     }
     const zvp_cal_preset_info_t *pi = zvp_cal_get_preset(rt->color_cal.preset_idx);
     const char *p_name = pi ? pi->short_name : ZVP_TR("自定义", "Custom", "Tùy", "カスタム", "กำหนดเอง");
-    const char *b_name = zvp_cal_bright_label(rt->color_cal.active_bright, true);
+    const char *b_name = (rt->color_cal.bright_mode == ZVP_CAL_BRIGHT_MODE_ADAPTIVE)
+                           ? ZVP_TR("自适应", "Auto", "Tự động", "自動", "อัตโนมัติ")
+                           : zvp_cal_bright_label(rt->color_cal.active_bright, true);
 #endif
 
     /* Bento 首页卡片刷新（仅在 BENTO 页可见时更新，避免工作台拖拽无谓 snprintf） */
@@ -1257,15 +1264,18 @@ static void display_refresh(zvp_ui_t *ui, const zvp_runtime_t *rt)
         zvp_ui_set_text_color_if_changed(s_disp.lbl_wb_cmp,
                                          cmp_on ? ZVP_COLOR_FOCUS_AMBER : ZVP_COLOR_WHITE);
 
-        for (uint8_t i = 0u; i < ZVP_CAL_BRIGHT_COUNT; ++i) {
-            bool act = (rt->color_cal.active_bright == i);
+        for (uint8_t i = 0u; i < ZVP_CAL_BRIGHT_OPTION_COUNT; ++i) {
+            bool act = (i == ZVP_CAL_BRIGHT_OPTION_ADAPTIVE)
+                         ? (rt->color_cal.bright_mode == ZVP_CAL_BRIGHT_MODE_ADAPTIVE)
+                         : (rt->color_cal.bright_mode != ZVP_CAL_BRIGHT_MODE_ADAPTIVE &&
+                            rt->color_cal.active_bright == i);
             zvp_ui_set_bg_opa_if_changed(s_disp.bright_btns[i], act ? ZVP_UI_OPA_B1_ACT_TINT : 0);
             zvp_ui_set_text_color_if_changed(s_disp.bright_lbls[i],
                                              act ? ZVP_COLOR_WHITE : ZVP_COLOR_TEXT_SUB_B1);
             zvp_ui_set_hidden_if_changed(s_disp.bright_inds[i], !act);
 
             bool has_nz = false;
-            for (uint32_t k = 0u; k < ZVP_CAL_PARAM_COUNT; ++k) {
+            for (uint32_t k = 0u; k < ZVP_CAL_PARAM_COUNT && i < ZVP_CAL_BRIGHT_COUNT; ++k) {
                 if (rt->color_cal.profiles[i].params.vals[k] != 0) {
                     has_nz = true;
                     break;
@@ -1406,7 +1416,8 @@ static bool cal_workbench_on_key(zvp_ui_t *ui, zvp_runtime_t *rt, uint32_t act_m
             }
             if (act_mask & ZVP_ACT_NAV_DOWN) {
                 if (s_disp.open_drawer == 1u) {
-                    zvp_ui_set_focus_obj(ui, s_disp.bright_btns[rt->color_cal.active_bright]);
+                    zvp_ui_set_focus_obj(ui, s_disp.bright_btns[rt->color_cal.bright_mode == ZVP_CAL_BRIGHT_MODE_ADAPTIVE
+                                                               ? ZVP_CAL_BRIGHT_OPTION_ADAPTIVE : rt->color_cal.active_bright]);
                 } else if (s_disp.open_drawer == 2u) {
                     zvp_ui_set_focus_obj(ui, s_disp.preset_btns[rt->color_cal.preset_idx]);
                 } else {
@@ -1421,7 +1432,8 @@ static bool cal_workbench_on_key(zvp_ui_t *ui, zvp_runtime_t *rt, uint32_t act_m
                     s_disp.open_drawer = (s_disp.open_drawer == 1u) ? 0u : 1u;
                     sync_cal_layers_visibility(rt);
                     if (s_disp.open_drawer == 1u) {
-                        zvp_ui_set_focus_obj(ui, s_disp.bright_btns[rt->color_cal.active_bright]);
+                        zvp_ui_set_focus_obj(ui, s_disp.bright_btns[rt->color_cal.bright_mode == ZVP_CAL_BRIGHT_MODE_ADAPTIVE
+                                                                   ? ZVP_CAL_BRIGHT_OPTION_ADAPTIVE : rt->color_cal.active_bright]);
                     }
                     zvp_ui_refresh(ui);
                 } else if (t == 3) {
@@ -1443,13 +1455,13 @@ static bool cal_workbench_on_key(zvp_ui_t *ui, zvp_runtime_t *rt, uint32_t act_m
 
     /* 2. 展开的亮度 / 预设抽屉 */
     if (s_disp.open_drawer == 1u) {
-        for (int i = 0; i < (int)ZVP_CAL_BRIGHT_COUNT; ++i) {
+        for (int i = 0; i < (int)ZVP_CAL_BRIGHT_OPTION_COUNT; ++i) {
             if (cur == s_disp.bright_btns[i]) {
                 if (act_mask & (ZVP_ACT_NAV_LEFT | ZVP_ACT_DIAL_PREV)) {
-                    int prv = (i + ZVP_CAL_BRIGHT_COUNT - 1) % ZVP_CAL_BRIGHT_COUNT;
+                    int prv = (i + ZVP_CAL_BRIGHT_OPTION_COUNT - 1) % ZVP_CAL_BRIGHT_OPTION_COUNT;
                     zvp_ui_set_focus_obj(ui, s_disp.bright_btns[prv]);
                 } else if (act_mask & (ZVP_ACT_NAV_RIGHT | ZVP_ACT_DIAL_NEXT)) {
-                    int nxt = (i + 1) % ZVP_CAL_BRIGHT_COUNT;
+                    int nxt = (i + 1) % ZVP_CAL_BRIGHT_OPTION_COUNT;
                     zvp_ui_set_focus_obj(ui, s_disp.bright_btns[nxt]);
                 } else if (act_mask & ZVP_ACT_NAV_UP) {
                     s_disp.open_drawer = 0u;
@@ -1462,7 +1474,11 @@ static bool cal_workbench_on_key(zvp_ui_t *ui, zvp_runtime_t *rt, uint32_t act_m
                     zvp_ui_set_focus_obj(ui, s_disp.param_btns[s_disp.sel_param]);
                     zvp_ui_refresh(ui);
                 } else if (act_mask & ZVP_ACT_NAV_ENTER) {
-                    (void)zvp_color_cal_select_bright(&rt->color_cal, (uint8_t)i, true, true, zvp_monotonic_ms());
+                    if (i == (int)ZVP_CAL_BRIGHT_OPTION_ADAPTIVE) {
+                        (void)zvp_color_cal_set_adaptive(&rt->color_cal, true, true, zvp_monotonic_ms());
+                    } else {
+                        (void)zvp_color_cal_select_bright(&rt->color_cal, (uint8_t)i, true, true, zvp_monotonic_ms());
+                    }
                     s_disp.open_drawer = 0u;
                     sync_cal_layers_visibility(rt);
                     zvp_ui_set_focus_obj(ui, s_disp.btn_wb_bright);

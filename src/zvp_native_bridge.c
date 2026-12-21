@@ -699,6 +699,10 @@ static int cal_get_bright_level(uint8_t *out_level)
                  auto_br, auto_ok ? 1 : 0);
     }
 
+    if (auto_ok && auto_br != 0 && (!outdoor_ok || outdoor == 0)) {
+        *out_level = ZVP_CAL_BRIGHT_OPTION_ADAPTIVE;
+        return 0;
+    }
     if (outdoor_ok && outdoor != 0) {
         *out_level = (uint8_t)ZVP_CAL_BRIGHT_SUNNY;
         return 0;
@@ -755,6 +759,21 @@ static int cal_set_bright_level(uint8_t level)
     return rc;
 }
 
+static int cal_set_adaptive_bright(void)
+{
+    /* Use Sony's native automatic panel-brightness model. */
+    int rc1 = zvp_hal_model_exec_display_int(ZVP_SONY_EXEC_OUTDOOR_BRIGHT,
+                                             ZVP_SONY_INFO_OUTDOOR_BRIGHT,
+                                             ZVP_SONY_INFO_AUTO_BRIGHT,
+                                             ZVP_SONY_PKEY_OUTDOOR_AUTO, 0);
+    int rc2 = zvp_hal_model_exec_display_int(ZVP_SONY_EXEC_AUTO_BRIGHT,
+                                             ZVP_SONY_INFO_AUTO_BRIGHT,
+                                             ZVP_SONY_INFO_OUTDOOR_BRIGHT,
+                                             ZVP_SONY_PKEY_OUTDOOR_AUTO, 1);
+    zvp_logf("[cal_br] adaptive queued rcs=(%d,%d)", rc1, rc2);
+    return (rc2 != 0) ? rc2 : rc1;
+}
+
 static int cal_sync_hw_backup(void)
 {
     int sync_rc = zvp_hal_backup_sync_all();
@@ -775,6 +794,7 @@ int zvp_bridge_init_color_cal_ops(zvp_color_cal_platform_ops_t *out_ops)
     out_ops->remove_file       = zvp_hal_remove_file;
     out_ops->get_bright_level  = cal_get_bright_level;
     out_ops->set_bright_level  = cal_set_bright_level;
+    out_ops->set_adaptive_bright = cal_set_adaptive_bright;
     out_ops->sync_hw_backup    = cal_sync_hw_backup;
     out_ops->read_sd_file      = zvp_hal_read_sd_file;
     return 0;

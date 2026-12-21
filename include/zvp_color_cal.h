@@ -55,12 +55,14 @@ extern "C" {
 
 typedef enum {
     ZVP_CAL_BRIGHT_MODE_MANUAL = 0, /* 手动档位 (-2..+2) */
-    ZVP_CAL_BRIGHT_MODE_SUNNY  = 1  /* 晴朗天气 (户外高亮) */
+    ZVP_CAL_BRIGHT_MODE_SUNNY  = 1, /* 晴朗天气 (户外高亮) */
+    ZVP_CAL_BRIGHT_MODE_ADAPTIVE = 2 /* Sony native automatic panel brightness */
 } zvp_cal_bright_mode_t;
 
 #define ZVP_CAL_CFG_BRF_VALID       0x80u /* bright_flags: 已显式保存模式与手动档位 */
 #define ZVP_CAL_CFG_BRF_SUNNY       0x40u /* bright_flags: 1=晴朗模式, 0=手动模式 */
 #define ZVP_CAL_CFG_BRF_FALSE_COLOR 0x20u /* bright_flags: 仅监看伪色模式开关 */
+#define ZVP_CAL_CFG_BRF_ADAPTIVE    0x10u /* bright_flags: Sony native auto panel brightness */
 #define ZVP_CAL_CFG_BRF_MANUAL_MASK 0x07u /* bright_flags: 独立保留手动档位 0..4 (-2..+2) */
 
 typedef enum {
@@ -72,6 +74,9 @@ typedef enum {
     ZVP_CAL_BRIGHT_SUNNY = 5, /* 晴朗天气 (户外高亮) */
     ZVP_CAL_BRIGHT_COUNT = 6
 } zvp_cal_bright_level_t;
+
+#define ZVP_CAL_BRIGHT_OPTION_ADAPTIVE 6u
+#define ZVP_CAL_BRIGHT_OPTION_COUNT    7u
 
 typedef enum {
     ZVP_CAL_PARAM_TEMP = 0,     /* 色温: 负冷蓝 / 正暖黄 */
@@ -179,6 +184,7 @@ typedef struct zvp_color_cal_platform_ops {
     int (*remove_file)(const char *path);
     int (*get_bright_level)(uint8_t *out_level);
     int (*set_bright_level)(uint8_t level);
+    int (*set_adaptive_bright)(void);
     int (*sync_hw_backup)(void);
     int (*read_sd_file)(const char *path, void *buf, size_t cap, size_t *out_len);
 } zvp_color_cal_platform_ops_t;
@@ -273,6 +279,7 @@ int  zvp_color_cal_cycle_monitor_lut(zvp_color_cal_ctx_t *ctx, int step, bool pe
 int  zvp_color_cal_toggle_compare(zvp_color_cal_ctx_t *ctx, uint64_t now_ms);
 int  zvp_color_cal_select_preset(zvp_color_cal_ctx_t *ctx, uint8_t preset_idx, bool persist_cfg, uint64_t now_ms);
 int  zvp_color_cal_select_bright(zvp_color_cal_ctx_t *ctx, uint8_t level, bool set_hw, bool persist_cfg, uint64_t now_ms);
+int  zvp_color_cal_set_adaptive(zvp_color_cal_ctx_t *ctx, bool set_hw, bool persist_cfg, uint64_t now_ms);
 int  zvp_color_cal_step_bright(zvp_color_cal_ctx_t *ctx, int delta, bool persist_cfg, uint64_t now_ms);
 bool zvp_color_cal_sync_external_bright(zvp_color_cal_ctx_t *ctx, uint64_t now_ms);
 int  zvp_color_cal_step_param(zvp_color_cal_ctx_t *ctx, zvp_cal_param_t param, int delta, uint64_t now_ms);

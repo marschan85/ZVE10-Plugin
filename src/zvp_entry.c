@@ -1445,14 +1445,10 @@ static void load_prefs_and_apply(void)
             g_rt.input.dial_reverse = (cfg.zoom_reserved[1] & 1u) != 0;
             g_rt.input.dial_center_enabled = (cfg.zoom_reserved[1] & 2u) != 0;
         }
-        /* v0.3 policy: keep W configurable, but do not use Sony's
-         * Focus-Hold-backed slot B for T custom-function dispatch. */
+        /* Keep W customisation available, but restore T to native Stock/Zoom
+         * rather than carrying forward the experimental disabled-T policy. */
         (void)tf;
-        zvp_input_set_zoom_map(&g_rt.input, wf, ZVP_ZOOM_FUNC_DISABLE);
-        if (tf != ZVP_ZOOM_FUNC_DISABLE) {
-            zvp_logf("[zoom] T assignment disabled for v0.3 (stored=%u)",
-                     (unsigned)tf);
-        }
+        zvp_input_set_zoom_map(&g_rt.input, wf, ZVP_ZOOM_FUNC_STOCK);
     }
 #endif
 #if ZVP_FEAT_HIRES
@@ -1727,9 +1723,7 @@ static void rollback_state_on_gate_block(zvp_gate_status_t st,
             need_rewrite = true;
         }
         if (has_cfg && cfg.version >= ZVP_PREFS_VERSION_V5 &&
-            (cfg.zoom_w_func != (uint8_t)ZVP_ZOOM_FUNC_STOCK ||
-             cfg.zoom_t_func != (uint8_t)ZVP_ZOOM_FUNC_STOCK)) {
-            cfg.zoom_w_func = (uint8_t)ZVP_ZOOM_FUNC_STOCK;
+            cfg.zoom_t_func != (uint8_t)ZVP_ZOOM_FUNC_STOCK) {
             cfg.zoom_t_func = (uint8_t)ZVP_ZOOM_FUNC_STOCK;
             need_rewrite = true;
         }
@@ -4363,6 +4357,20 @@ void *_ZN12InputService11createEventEmh(void *self, unsigned long ev_id, unsigne
         /* 防御性拦截：仅在拍摄态阻止禁用的 W/T 旁路事件；回放态保留原厂变焦。 */
         uint32_t base_s = ev32_s & 0xFFFFFFF0u;
         bool playback_s = is_playback_open_fast();
+        /* A non-powered zoom lens cannot execute Sony's native electronic
+         * zoom command.  In shooting view, consume Stock/Zoom W/T events so
+         * Sony does not raise its warning tone.  Playback must remain native:
+         * the same lever events are used for playback zoom there. */
+        bool shooting_view_s = !playback_s && !is_native_ui_open_fast() &&
+                               !g_rt.input.menu_visible && !g_rt.input.lut_drawer_open;
+        if (shooting_view_s && base_s == ZVP_KEY_ZOOM_W &&
+            g_rt.input.zoom_w_func == ZVP_ZOOM_FUNC_STOCK) {
+            return NULL;
+        }
+        if (shooting_view_s && base_s == ZVP_KEY_ZOOM_T &&
+            g_rt.input.zoom_t_func == ZVP_ZOOM_FUNC_STOCK) {
+            return NULL;
+        }
         if (!playback_s && base_s == ZVP_KEY_ZOOM_W &&
             g_rt.input.zoom_w_func == ZVP_ZOOM_FUNC_DISABLE) {
             return NULL;

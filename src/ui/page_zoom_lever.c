@@ -355,9 +355,9 @@ static void select_pk_item(zvp_ui_t *ui, zvp_runtime_t *rt, uint32_t fidx)
     if (s_ctrl.pk_target == 0u) {
         zvp_input_select_zoom_func(&rt->input, true, (zvp_zoom_func_t)fidx);
     } else {
-        /* T remains inactive in v0.3; never persist a slot-B assignment. */
-        zvp_input_select_zoom_func(&rt->input, false, ZVP_ZOOM_FUNC_DISABLE);
-        zvp_logf("[zoom_ui] T assignment ignored in v0.3; kept disabled");
+        /* T remains native Stock/Zoom in this release. */
+        zvp_input_select_zoom_func(&rt->input, false, ZVP_ZOOM_FUNC_STOCK);
+        zvp_logf("[zoom_ui] T custom assignment ignored; kept Stock/Zoom");
     }
     int sync_rc = zvp_runtime_sync_zoom_backup();
     zvp_runtime_save_prefs();

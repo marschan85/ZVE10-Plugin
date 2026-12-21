@@ -673,6 +673,15 @@ int zvp_bridge_init_lut_ops(zvp_lut_platform_ops_t *out_lut_ops)
  * setting-node method is called until its ABI is independently verified. */
 static bool s_cal_nodes_probed;
 
+static uint32_t cal_probe_root_word(void *sym)
+{
+    uint32_t word = 0u;
+    if (sym && zvp_hal_read_mem((uintptr_t)sym, &word, sizeof(word)) == 0) {
+        return word;
+    }
+    return 0u;
+}
+
 static void cal_probe_native_nodes(void)
 {
     if (s_cal_nodes_probed) {
@@ -698,12 +707,21 @@ static void cal_probe_native_nodes(void)
         "_ZN18CmnSettingNodeUtil10getProcValEv", k_vu2);
     void *set_model = zvp_hal_find_sym(
         "_ZN18CmnSettingNodeUtil15setValueToModelEv", k_vu2);
+    uint32_t auto_word = cal_probe_root_word(auto_backlight);
+    uint32_t lcd_word = cal_probe_root_word(lcd_brightness);
+    uint32_t fn_word = cal_probe_root_word(fn_root);
+    uint32_t shoot_word = cal_probe_root_word(fn_shoot);
+    uint32_t movie_word = cal_probe_root_word(fn_movie);
+    uint32_t playback_word = cal_probe_root_word(fn_playback);
 
     zvp_logf("[cal_node] viewUnified2 vb=0x%08x auto=%p lcd=%p fn=%p shoot=%p movie=%p pb=%p",
              (unsigned)vb, auto_backlight, lcd_brightness, fn_root,
              fn_shoot, fn_movie, fn_playback);
     zvp_logf("[cal_node] util get=%p proc=%p set_model=%p (addresses only)",
              get_value, get_proc, set_model);
+    zvp_logf("[cal_node] root_word auto=0x%08x lcd=0x%08x fn=0x%08x shoot=0x%08x movie=0x%08x pb=0x%08x",
+             (unsigned)auto_word, (unsigned)lcd_word, (unsigned)fn_word,
+             (unsigned)shoot_word, (unsigned)movie_word, (unsigned)playback_word);
 }
 
 static int cal_get_bright_level(uint8_t *out_level)

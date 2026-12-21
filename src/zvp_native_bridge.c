@@ -789,7 +789,19 @@ static int cal_set_adaptive_bright(void)
              outdoor, outdoor_ok ? 1 : 0,
              manual, manual_ok ? 1 : 0,
              auto_br, auto_ok ? 1 : 0);
-    return (rc2 != 0) ? rc2 : rc1;
+    if (rc2 != 0) {
+        return rc2;
+    }
+    if (rc1 != 0) {
+        return rc1;
+    }
+    /* The model executor can report success even when this firmware ignores
+     * the auto-backlight request. Do not let the UI persist a false Adaptive
+     * state unless the native flag is actually active. */
+    if (!auto_ok || auto_br == 0 || (outdoor_ok && outdoor != 0)) {
+        return -EOPNOTSUPP;
+    }
+    return 0;
 }
 
 static int cal_sync_hw_backup(void)

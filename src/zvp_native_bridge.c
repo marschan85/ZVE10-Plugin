@@ -668,11 +668,50 @@ int zvp_bridge_init_lut_ops(zvp_lut_platform_ops_t *out_lut_ops)
  * ========================================================================== */
 #if ZVP_FEAT_COLOR_CAL
 
+/* Read-only firmware probe for the stock LCD/Fn setting-node graph.
+ * Deliberately logs addresses only: no node is dereferenced and no native
+ * setting-node method is called until its ABI is independently verified. */
+static bool s_cal_nodes_probed;
+
+static void cal_probe_native_nodes(void)
+{
+    if (s_cal_nodes_probed) {
+        return;
+    }
+
+    static const char k_vu2[] = "/usr/lib/viewUnified2.so";
+    uintptr_t vb = zvp_hal_find_module_base("viewUnified2.so");
+    if (!vb) {
+        return;
+    }
+    s_cal_nodes_probed = true;
+
+    void *auto_backlight = zvp_hal_find_sym("cmnViewSettingNodeRootAutoBackLight", k_vu2);
+    void *lcd_brightness = zvp_hal_find_sym("cmnViewSettingNodeRootSetupLCDBrightness", k_vu2);
+    void *fn_root = zvp_hal_find_sym("cmnViewSettingNodeRootFnFunction", k_vu2);
+    void *fn_shoot = zvp_hal_find_sym("cmnViewSettingNodeRootCustomFunctionShooting", k_vu2);
+    void *fn_movie = zvp_hal_find_sym("cmnViewSettingNodeRootCustomFunctionMovie", k_vu2);
+    void *fn_playback = zvp_hal_find_sym("cmnViewSettingNodeRootCustomFunctionPlayback", k_vu2);
+    void *get_value = zvp_hal_find_sym(
+        "_ZN18CmnSettingNodeUtil8getValueEv", k_vu2);
+    void *get_proc = zvp_hal_find_sym(
+        "_ZN18CmnSettingNodeUtil10getProcValEv", k_vu2);
+    void *set_model = zvp_hal_find_sym(
+        "_ZN18CmnSettingNodeUtil15setValueToModelEv", k_vu2);
+
+    zvp_logf("[cal_node] viewUnified2 vb=0x%08x auto=%p lcd=%p fn=%p shoot=%p movie=%p pb=%p",
+             (unsigned)vb, auto_backlight, lcd_brightness, fn_root,
+             fn_shoot, fn_movie, fn_playback);
+    zvp_logf("[cal_node] util get=%p proc=%p set_model=%p (addresses only)",
+             get_value, get_proc, set_model);
+}
+
 static int cal_get_bright_level(uint8_t *out_level)
 {
     if (!out_level) {
         return -EINVAL;
     }
+    cal_probe_native_nodes();
     int outdoor = 0;
     bool outdoor_ok = zvp_hal_model_query_int(ZVP_SONY_MODEL_DISPLAY,
                                               ZVP_SONY_INFO_OUTDOOR_BRIGHT,
@@ -761,6 +800,7 @@ static int cal_set_bright_level(uint8_t level)
 
 static int cal_set_adaptive_bright(void)
 {
+    cal_probe_native_nodes();
     /* Use Sony's native automatic panel-brightness model. */
     int rc1 = zvp_hal_model_exec_display_int(ZVP_SONY_EXEC_OUTDOOR_BRIGHT,
                                              ZVP_SONY_INFO_OUTDOOR_BRIGHT,

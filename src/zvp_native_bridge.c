@@ -702,6 +702,42 @@ static void cal_probe_node_slots(const char *name, uint32_t vptr,
              (unsigned)get_selected_addr, rc_selected);
 }
 
+static void cal_probe_node_shape(const char *name, void *sym, uint32_t vptr,
+                                 uintptr_t caution_base)
+{
+    if (!name || !sym || !caution_base ||
+        (uintptr_t)vptr < caution_base ||
+        (uintptr_t)vptr >= caution_base + 0x01800000u) {
+        return;
+    }
+
+    uint32_t get_count_addr = 0u;
+    uint32_t get_selected_addr = 0u;
+    if (zvp_hal_read_mem((uintptr_t)vptr + 0x10u,
+                         &get_count_addr, sizeof(get_count_addr)) != 0 ||
+        zvp_hal_read_mem((uintptr_t)vptr + 0x30u,
+                         &get_selected_addr, sizeof(get_selected_addr)) != 0 ||
+        get_count_addr < 0x00010000u || get_selected_addr < 0x00010000u) {
+        zvp_logf("[cal_node] %s getter slots unavailable vptr=0x%08x",
+                 name, (unsigned)vptr);
+        return;
+    }
+
+    /* ABI anchored to CautionConfig.so:
+     * getCountSelectable(int&) and getSRNumSelectedItem(int&) are the exact
+     * CmnViewSettingNode base methods at vtable +0x10 and +0x30. */
+    typedef int (*get_count_t)(uint32_t, int *);
+    typedef int (*get_selected_t)(uint32_t, int *);
+    int count = -1;
+    int selected = -1;
+    int rc_count = ((get_count_t)(uintptr_t)get_count_addr)(
+        (uint32_t)(uintptr_t)sym, &count);
+    int rc_selected = ((get_selected_t)(uintptr_t)get_selected_addr)(
+        (uint32_t)(uintptr_t)sym, &selected);
+    zvp_logf("[cal_node] %s shape count=%d(rc=%d) selected=%d(rc=%d) vptr=0x%08x",
+             name, count, rc_count, selected, (unsigned)vptr);
+}
+
 static void cal_probe_native_nodes(void)
 {
     if (s_cal_nodes_probed) {
@@ -759,6 +795,9 @@ static void cal_probe_native_nodes(void)
     cal_probe_node_slots("auto", auto_word, caution_base);
     cal_probe_node_slots("lcd", lcd_word, caution_base);
     cal_probe_node_slots("fn", fn_word, caution_base);
+    cal_probe_node_shape("auto", auto_backlight, auto_word, caution_base);
+    cal_probe_node_shape("lcd", lcd_brightness, lcd_word, caution_base);
+    cal_probe_node_shape("fn", fn_root, fn_word, caution_base);
 }
 
 static int cal_get_bright_level(uint8_t *out_level)

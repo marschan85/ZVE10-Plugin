@@ -771,6 +771,24 @@ static int cal_set_adaptive_bright(void)
                                              ZVP_SONY_INFO_OUTDOOR_BRIGHT,
                                              ZVP_SONY_PKEY_OUTDOOR_AUTO, 1);
     zvp_logf("[cal_br] adaptive queued rcs=(%d,%d)", rc1, rc2);
+
+    /* A zero execute return only means the request was accepted. Read back all
+     * related states so runtime logs distinguish an active auto mode from a
+     * silently ignored model write. */
+    int outdoor = 0, manual = -1, auto_br = 0;
+    bool outdoor_ok = zvp_hal_model_query_int(ZVP_SONY_MODEL_DISPLAY,
+                                              ZVP_SONY_INFO_OUTDOOR_BRIGHT,
+                                              ZVP_SONY_PKEY_OUTDOOR_AUTO, &outdoor);
+    bool manual_ok = zvp_hal_model_query_int(ZVP_SONY_MODEL_DISPLAY,
+                                             ZVP_SONY_INFO_MANUAL_BRIGHT,
+                                             ZVP_SONY_PKEY_MANUAL_LEVEL, &manual);
+    bool auto_ok = zvp_hal_model_query_int(ZVP_SONY_MODEL_DISPLAY,
+                                           ZVP_SONY_INFO_AUTO_BRIGHT,
+                                           ZVP_SONY_PKEY_OUTDOOR_AUTO, &auto_br);
+    zvp_logf("[cal_br] adaptive readback outdoor(31)=%d(ok=%d) manual(10)=%d(ok=%d) auto(11)=%d(ok=%d)",
+             outdoor, outdoor_ok ? 1 : 0,
+             manual, manual_ok ? 1 : 0,
+             auto_br, auto_ok ? 1 : 0);
     return (rc2 != 0) ? rc2 : rc1;
 }
 

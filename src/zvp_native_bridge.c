@@ -682,6 +682,26 @@ static uint32_t cal_probe_root_word(void *sym)
     return 0u;
 }
 
+static void cal_probe_node_slots(const char *name, uint32_t vptr,
+                                 uintptr_t caution_base)
+{
+    if (!name || !caution_base ||
+        (uintptr_t)vptr < caution_base ||
+        (uintptr_t)vptr >= caution_base + 0x01800000u) {
+        return;
+    }
+
+    uint32_t get_count_addr = 0u;
+    uint32_t get_selected_addr = 0u;
+    int rc_count = zvp_hal_read_mem((uintptr_t)vptr + 0x10u,
+                                    &get_count_addr, sizeof(get_count_addr));
+    int rc_selected = zvp_hal_read_mem((uintptr_t)vptr + 0x30u,
+                                       &get_selected_addr, sizeof(get_selected_addr));
+    zvp_logf("[cal_node] %s slots count=0x%08x(rc=%d) selected=0x%08x(rc=%d) (not called)",
+             name, (unsigned)get_count_addr, rc_count,
+             (unsigned)get_selected_addr, rc_selected);
+}
+
 static void cal_probe_native_nodes(void)
 {
     if (s_cal_nodes_probed) {
@@ -736,6 +756,9 @@ static void cal_probe_native_nodes(void)
     zvp_logf("[cal_node] caution_base=0x%08x vtable_range auto=%d lcd=%d fn=%d",
              (unsigned)caution_base, auto_vt_ok ? 1 : 0, lcd_vt_ok ? 1 : 0,
              fn_vt_ok ? 1 : 0);
+    cal_probe_node_slots("auto", auto_word, caution_base);
+    cal_probe_node_slots("lcd", lcd_word, caution_base);
+    cal_probe_node_slots("fn", fn_word, caution_base);
 }
 
 static int cal_get_bright_level(uint8_t *out_level)
